@@ -127,6 +127,8 @@ npm start
 | POST | `/api/materials/upload` | 上传入库 |
 | GET | `/api/materials/stream/:id` | 视频 / 图片 / 音频分片输出 |
 | GET | `/api/materials/poster/:id` | 封面图 |
+| GET | `/api/materials/:id/path` | 素材在后端电脑上的完整路径 |
+| POST | `/api/materials/:id/open-folder` | 在资源管理器中定位该文件（仅后端本机） |
 | GET/POST/PUT/DELETE | `/api/accounts/users...` | 账号管理（管理员） |
 
 ## 推送到 GitHub
@@ -139,3 +141,7 @@ npm start
 - 素材版本管理、批注回复、多类型混库检索优化、断点续传与大目录增量索引
 - 投放数据看板、达人 CRM、任务协作
 - 操作日志、下载记录、权限细化（编辑 / 访客）
+
+## 许可证
+
+本项目基于 [MIT License](LICENSE) 开源。
