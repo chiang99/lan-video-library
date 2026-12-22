@@ -44,6 +44,10 @@ lan-video-library/
 │   ├── src/components/     # 素材卡片
 │   └── src/api/           # axios 封装
 ├── data/                   # 数据库 / 上传 / 封面（已 gitignore）
+├── start.bat               # Windows 启动器（双击启动）
+├── stop.bat                # Windows 停止脚本
+├── install-autostart.bat   # 安装开机自启
+├── uninstall-autostart.bat # 取消开机自启
 ├── .env.example            # 配置模板
 └── package.json
 ```
@@ -89,6 +93,29 @@ npm start
 
 - 本机：`http://127.0.0.1:8080`
 - 局域网：`http://<本机IP>:8080`（启动日志会打印局域网 IP）
+
+### 5. 日常重启与开机自启（Windows 部署机）
+
+项目根目录自带启动脚本，部署后无需敲命令：
+
+| 脚本 | 作用 |
+| --- | --- |
+| `start.bat` | **启动系统**。双击即可；首次运行自动装依赖、构建前端，之后直接拉起服务。启动后自动打开浏览器。 |
+| `stop.bat` | **停止系统**。按端口 8080 结束服务进程。 |
+| `install-autostart.bat` | **安装开机自启**：把启动器快捷方式放入系统启动文件夹，下次登录系统后最小化启动。 |
+| `uninstall-autostart.bat` | **取消开机自启**：删除启动文件夹里的快捷方式。 |
+
+**每次关机 / 重启后怎么做**：
+
+1. 回到项目目录，双击 `start.bat`，等待出现访问地址即可；
+2. 想停止服务：关闭黑色窗口，或双击 `stop.bat`；
+3. 希望开机不用手动点：运行一次 `install-autostart.bat` 即可；改主意了运行 `uninstall-autostart.bat`。
+
+注意事项：
+
+- 部署机需先安装 **Node.js 20+** 并加入系统 PATH；脚本会在启动前检测。
+- `start.bat` 的窗口关闭后服务就停止；自启项只在**用户登录后**拉起（未登录的后台状态不会运行）。
+- 自启快捷方式记录的是脚本所在目录路径，移动项目文件夹后需要重新运行一次 `install-autostart.bat`。
 
 ## 默认账号
 
