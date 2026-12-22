@@ -1,0 +1,100 @@
+<template>
+  <div class="card" @click="$emit('open', item)">
+    <div class="cover" @mouseenter="onEnter" @mouseleave="onLeave">
+      <!-- 图片优先用缩略图，缺失时回退原图 -->
+      <img v-if="item.type === 'image'" :src="withToken(item.posterUrl || item.streamUrl)" :alt="item.name" class="thumb" loading="lazy" />
+      <!-- 视频：悬停前显示封面，悬停后加载视频自动播放 -->
+      <template v-else-if="item.type === 'video'">
+        <img v-if="!hovering" :src="withToken(item.posterUrl) || placeholder" class="thumb" :alt="item.name" loading="lazy" />
+        <video
+          v-if="hovering"
+          :src="withToken(item.streamUrl)"
+          class="thumb"
+          autoplay
+          muted
+          loop
+          playsinline
+        />
+      </template>
+      <!-- 音频 / 文档占位 -->
+      <div v-else class="thumb placeholder">
+        <el-icon :size="40"><Headset v-if="item.type === 'audio'" /><Document v-else /></el-icon>
+        <span>{{ item.ext }}</span>
+      </div>
+
+      <span class="badge type-badge">{{ typeLabel }}</span>
+      <span class="badge status-badge" :class="statusClass">{{ item.status }}</span>
+      <span v-if="item.duration" class="duration">{{ fmtDuration(item.duration) }}</span>
+    </div>
+    <div class="meta">
+      <div class="title" :title="item.name">{{ item.name }}</div>
+      <div class="sub">
+        <span>{{ item.author || '—' }}</span>
+        <span>{{ item.sizeText }}</span>
+      </div>
+      <div v-if="item.tags?.length" class="tags">
+        <el-tag v-for="t in item.tags.slice(0, 3)" :key="t" size="small" effect="plain">{{ t }}</el-tag>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { computed, ref } from 'vue';
+import { Headset, Document } from '@element-plus/icons-vue';
+
+const props = defineProps({ item: { type: Object, required: true } });
+defineEmits(['open']);
+
+// 原生 video/img 不会携带 Authorization 头，把 token 放到 query 上
+function withToken(url) {
+  if (!url) return '';
+  const t = localStorage.getItem('token') || '';
+  return `${url}${url.includes('?') ? '&' : '?'}token=${encodeURIComponent(t)}`;
+}
+
+const hovering = ref(false);
+const placeholder =
+  'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="100%" height="100%" fill="%23e5e6eb"/><text x="50%" y="50%" fill="%239aa0a6" text-anchor="middle" font-size="16">无封面</text></svg>';
+
+const typeLabel = computed(() => ({ video: '视频', image: '图片', audio: '音频', doc: '文档' }[props.item.type] || props.item.type));
+const statusClass = computed(() => {
+  const s = props.item.status;
+  if (s.includes('驳回') || s.includes('违规')) return 'bad';
+  if (s === '已上线' || s.includes('爆量')) return 'ok';
+  return 'warn';
+});
+
+function onEnter() { hovering.value = true; }
+function onLeave() { hovering.value = false; }
+
+function fmtDuration(sec) {
+  if (!sec) return '';
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+</script>
+
+<style scoped>
+.card {
+  background: #fff; border-radius: 10px; overflow: hidden; cursor: pointer;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08); transition: transform 0.15s, box-shadow 0.15s;
+}
+
+.card:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12); }
+.cover { position: relative; aspect-ratio: 9 / 16; background: #e5e6eb; overflow: hidden; }
+.thumb { width: 100%; height: 100%; object-fit: cover; display: block; }
+.placeholder { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: #9aa0a6; }
+.badge { position: absolute; font-size: 11px; padding: 2px 6px; border-radius: 4px; color: #fff; }
+.type-badge { left: 8px; top: 8px; background: rgba(0, 0, 0, 0.55); }
+.status-badge { right: 8px; top: 8px; }
+.status-badge.ok { background: #00b42a; }
+.status-badge.warn { background: #ff7d00; }
+.status-badge.bad { background: #f53f3f; }
+.duration { position: absolute; right: 8px; bottom: 8px; color: #fff; font-size: 12px; background: rgba(0,0,0,.5); padding: 1px 6px; border-radius: 4px; }
+.meta { padding: 10px 12px; }
+.title { font-size: 14px; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sub { display: flex; justify-content: space-between; font-size: 12px; color: #86909c; margin-top: 6px; }
+.tags { margin-top: 6px; display: flex; gap: 4px; flex-wrap: wrap; }
+</style>

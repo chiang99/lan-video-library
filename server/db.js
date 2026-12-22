@@ -1,0 +1,109 @@
+const Database = require('better-sqlite3');
+const bcrypt = require('bcryptjs');
+const config = require('./config');
+
+const db = new Database(config.dbFile);
+db.pragma('journal_mode = WAL');
+db.pragma('foreign_keys = ON');
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS users (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  username      TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  role          TEXT NOT NULL DEFAULT 'user',   -- admin | user
+  display_name  TEXT DEFAULT '',
+  status        TEXT NOT NULL DEFAULT 'active', -- active | disabled
+  created_at    TEXT DEFAULT (datetime('now','localtime')),
+  last_login    TEXT
+);
+
+CREATE TABLE IF NOT EXISTS materials (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  rel_path     TEXT NOT NULL,                 -- 相对所属素材根目录的路径
+  root_index   INTEGER DEFAULT 0,             -- 对应 config.mediaRoots 的下标
+  abs_path     TEXT NOT NULL,
+  name         TEXT NOT NULL,
+  ext          TEXT DEFAULT '',
+  type         TEXT DEFAULT 'video',          -- video | image | audio | doc
+  category     TEXT DEFAULT '',
+  brand        TEXT DEFAULT '',
+  status       TEXT DEFAULT '待审核',
+  author       TEXT DEFAULT '',
+  note         TEXT DEFAULT '',
+  source       TEXT DEFAULT 'scan',           -- scan | upload
+  duration     REAL DEFAULT 0,
+  width        INTEGER DEFAULT 0,
+  height       INTEGER DEFAULT 0,
+  size         INTEGER DEFAULT 0,
+  poster_path  TEXT DEFAULT '',
+  created_at   TEXT DEFAULT (datetime('now','localtime')),
+  updated_at   TEXT DEFAULT (datetime('now','localtime'))
+);
+
+CREATE TABLE IF NOT EXISTS tags (
+  id    INTEGER PRIMARY KEY AUTOINCREMENT,
+  name  TEXT NOT NULL UNIQUE,
+  kind  TEXT NOT NULL DEFAULT 'public'       -- public | private
+);
+
+CREATE TABLE IF NOT EXISTS material_tags (
+  material_id INTEGER NOT NULL,
+  tag_id      INTEGER NOT NULL,
+  PRIMARY KEY (material_id, tag_id),
+  FOREIGN KEY (material_id) REFERENCES materials(id) ON DELETE CASCADE,
+  FOREIGN KEY (tag_id) REFERENCES tags(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS comments (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  material_id INTEGER NOT NULL,
+  user_id     INTEGER,
+  author      TEXT DEFAULT '',
+  content     TEXT DEFAULT '',
+  time_offset REAL DEFAULT 0,
+  created_at  TEXT DEFAULT (datetime('now','localtime')),
+  FOREIGN KEY (material_id) REFERENCES materials(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS settings (
+  key   TEXT PRIMARY KEY,
+  value TEXT DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS material_versions (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  material_id INTEGER NOT NULL,
+  version     INTEGER DEFAULT 1,
+  rel_path    TEXT NOT NULL,
+  note        TEXT DEFAULT '',
+  created_at  TEXT DEFAULT (datetime('now','localtime')),
+  FOREIGN KEY (material_id) REFERENCES materials(id) ON DELETE CASCADE
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_materials_rel_root ON materials(rel_path, root_index);
+CREATE INDEX IF NOT EXISTS idx_materials_type ON materials(type);
+CREATE INDEX IF NOT EXISTS idx_materials_status ON materials(status);
+CREATE INDEX IF NOT EXISTS idx_materials_category ON materials(category);
+CREATE INDEX IF NOT EXISTS idx_materials_brand ON materials(brand);
+`);
+
+// 兼容已有库：补齐 library 字段（final=成片库，raw=素材库）
+const materialCols = db.prepare('PRAGMA table_info(materials)').all().map((c) => c.name);
+if (!materialCols.includes('library')) {
+  db.exec("ALTER TABLE materials ADD COLUMN library TEXT NOT NULL DEFAULT 'raw'");
+  // 既有视频默认归入成片库，图片/音频/文档归入素材库
+  db.exec("UPDATE materials SET library='final' WHERE type='video'");
+}
+db.exec('CREATE INDEX IF NOT EXISTS idx_materials_library ON materials(library)');
+
+// 首次启动写入初始管理员
+const existingAdmin = db.prepare('SELECT id FROM users WHERE username = ?').get(config.admin.username);
+if (!existingAdmin) {
+  const hash = bcrypt.hashSync(config.admin.password, 10);
+  db
+    .prepare('INSERT INTO users (username, password_hash, role, display_name, status) VALUES (?,?,?,?,?)')
+    .run(config.admin.username, hash, 'admin', '管理员', 'active');
+}
+
+module.exports = db;

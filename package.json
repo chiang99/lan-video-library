@@ -1,0 +1,27 @@
+{
+  "name": "lan-video-library",
+  "version": "0.1.0",
+  "private": true,
+  "description": "局域网视频素材管理与预览系统（本地文件夹/硬盘索引 + 上传入库 + 账号权限）",
+  "main": "server/index.js",
+  "scripts": {
+    "server": "node server/index.js",
+    "dev:server": "node --watch server/index.js",
+    "web": "npm --prefix web run dev",
+    "build:web": "npm --prefix web run build",
+    "start": "node server/index.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "better-sqlite3": "^11.8.1",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.2",
+    "jsonwebtoken": "^9.0.2",
+    "multer": "^1.4.5-lts.1",
+    "nanoid": "^5.0.9"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
