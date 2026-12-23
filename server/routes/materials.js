@@ -54,14 +54,74 @@ function formatSize(bytes) {
   return `${(bytes / Math.pow(1024, i)).toFixed(1)} ${units[i]}`;
 }
 
+// 按目标库（final=成片库 / raw=素材库）解析对应的扫描根目录与 root_index
+function targetRootFor(library) {
+  if (library === 'final') {
+    const root = config.finalRoots[0];
+    if (!root) return { error: '成片库目录未配置，请先在右上角「目录设置」中填写' };
+    return { root, rootIndex: 0, library: 'final' };
+  }
+  if (library === 'raw') {
+    const root = config.rawRoots[0];
+    if (!root) return { error: '素材库目录未配置，请先在右上角「目录设置」中填写' };
+    return { root, rootIndex: config.finalRoots.length, library: 'raw' };
+  }
+  return { error: '缺少目标库（final / raw）' };
+}
+
+// 在目标目录下生成不重名的目标绝对路径
+function uniqueDest(root, originalName) {
+  const ext = extOf(originalName);
+  const base = path.parse(originalName).name;
+  let dest = path.join(root, `${base}${ext}`);
+  let n = 1;
+  while (fs.existsSync(dest)) {
+    dest = path.join(root, `${base}_${n}${ext}`);
+    n += 1;
+  }
+  return dest;
+}
+
+// 把文件登记进库（上传落地 / 本机移动共用），按绝对路径去重
+function recordImported({ abs, root, rootIndex, library, name, type, size }) {
+  const rel = path.relative(root, abs).replace(/\\/g, '/');
+  const ext = extOf(name);
+  const existing = db.prepare('SELECT id FROM materials WHERE abs_path = ?').get(abs);
+  const row = {
+    rel_path: rel,
+    root_index: rootIndex,
+    abs_path: abs,
+    name,
+    ext,
+    type,
+    library,
+    source: 'upload',
+    size,
+    status: '待审核',
+  };
+  if (existing) {
+    db.prepare(`UPDATE materials SET
+      rel_path=@rel_path, root_index=@root_index, abs_path=@abs_path, name=@name,
+      ext=@ext, type=@type, library=@library, source=@source, size=@size,
+      updated_at=datetime('now','localtime') WHERE id=@id`)
+      .run({ ...row, id: existing.id });
+    return existing.id;
+  }
+  const info = db.prepare(`INSERT INTO materials
+      (rel_path, root_index, abs_path, name, ext, type, library, source, size, status, created_at, updated_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,datetime('now','localtime'),datetime('now','localtime'))`)
+    .run(rel, rootIndex, abs, name, ext, type, library, 'upload', size, '待审核');
+  return info.lastInsertRowid;
+}
+
 function resolveAbs(m) {
   let resolved = null;
-  if (m.source === 'upload') {
-    resolved = safeResolve(config.uploadDir, m.rel_path);
-  } else {
-    const root = config.mediaRoots[m.root_index] || config.mediaRoots[0];
-    resolved = root ? safeResolve(root, m.rel_path) : null;
+  // 优先按所属根目录 + 相对路径解析（扫描件与上传入库件都适用）
+  if (m.root_index >= 0 && config.mediaRoots[m.root_index]) {
+    resolved = safeResolve(config.mediaRoots[m.root_index], m.rel_path);
   }
+  // 兼容历史上传件：曾存放在 data/uploads
+  if (!resolved) resolved = safeResolve(config.uploadDir, m.rel_path);
   if (resolved && fs.existsSync(resolved)) return resolved;
   // 兼容历史记录：直接校验已保存的绝对路径是否落在允许目录内
   if (m.abs_path && fs.existsSync(m.abs_path)) {
@@ -152,16 +212,57 @@ function setTags(materialId, names) {
   }
 }
 
+// 名称变化时同步重命名磁盘文件；返回落库用的文件名/相对路径/绝对路径
+function renameOnDisk(m, rawName) {
+  const abs = resolveAbs(m);
+  if (!abs) return { name: rawName, rel: m.rel_path, abs: m.abs_path, ext: extOf(rawName), missing: true };
+
+  const dir = path.dirname(abs);
+  const currentExt = (path.extname(abs) || m.ext || '').toLowerCase();
+  const base = path.parse(rawName).name.replace(/[.\s]+$/, '');
+  if (!base) return { error: '名称不能为空' };
+  if (/[<>:"/\\|?*]/.test(base)) return { error: '名称包含非法字符 \\ / : * ? " < > |' };
+
+  let dest = path.join(dir, `${base}${currentExt}`);
+  let n = 1;
+  while (fs.existsSync(dest) && path.resolve(dest) !== path.resolve(abs)) {
+    dest = path.join(dir, `${base}_${n}${currentExt}`);
+    n += 1;
+  }
+
+  try {
+    fs.renameSync(abs, dest);
+  } catch (e) {
+    return { error: '重命名失败，文件可能正在被占用：' + e.message };
+  }
+
+  const fileName = path.basename(dest);
+  const relDir = path.dirname(m.rel_path);
+  const rel = relDir === '.' ? fileName : path.join(relDir, fileName).replace(/\\/g, '/');
+  return { name: fileName, rel, abs: dest, ext: extOf(fileName), missing: false };
+}
+
 router.put('/:id', (req, res) => {
   const m = db.prepare('SELECT * FROM materials WHERE id = ?').get(Number(req.params.id));
   if (!m) return res.status(404).json({ message: '素材不存在' });
   const { category, brand, status, author, note, tags, library, name } = req.body || {};
   const lib = library === 'final' ? 'final' : library === 'raw' ? 'raw' : m.library;
-  const newName = name && String(name).trim() ? String(name).trim() : m.name;
-  db.prepare(`UPDATE materials SET name=@name, category=@category, brand=@brand, status=@status, author=@author, note=@note, library=@library, updated_at=datetime('now','localtime') WHERE id=@id`)
+  const rawName = name && String(name).trim() ? String(name).trim() : '';
+
+  let record = { name: m.name, rel: m.rel_path, abs: m.abs_path, ext: m.ext };
+  if (rawName && rawName !== m.name) {
+    const r = renameOnDisk(m, rawName);
+    if (r.error) return res.status(400).json({ message: r.error });
+    record = r;
+  }
+
+  db.prepare(`UPDATE materials SET name=@name, rel_path=@rel, abs_path=@abs, ext=@ext, category=@category, brand=@brand, status=@status, author=@author, note=@note, library=@library, updated_at=datetime('now','localtime') WHERE id=@id`)
     .run({
       id: m.id,
-      name: newName,
+      name: record.name,
+      rel: record.rel,
+      abs: record.abs,
+      ext: record.ext,
       category: category ?? m.category,
       brand: brand ?? m.brand,
       status: status ?? m.status,
@@ -170,7 +271,7 @@ router.put('/:id', (req, res) => {
       library: lib,
     });
   if (Array.isArray(tags)) setTags(m.id, tags);
-  res.json({ message: '已保存' });
+  res.json({ message: '已保存', name: record.name });
 });
 
 // ---------- 批注 ----------
@@ -197,8 +298,9 @@ router.post('/scan', (req, res) => {
 });
 
 // ---------- 上传入库 ----------
+// 先暂存到上传目录，落地后再移入当前视图对应的目标库目录
 const storage = multer.diskStorage({
-  destination: () => config.uploadDir,
+  destination: (req, file, cb) => cb(null, config.uploadDir),
   filename: (req, file, cb) => {
     const ext = extOf(file.originalname);
     cb(null, `${nanoid(12)}${ext}`);
@@ -210,16 +312,41 @@ const upload = multer({
   fileFilter: (req, file, cb) => cb(null, isSupported(file.originalname)),
 });
 
+// 跨目录/跨盘移动：先试 rename，失败再复制后删除源文件
+function moveFile(src, dest) {
+  try {
+    fs.renameSync(src, dest);
+  } catch {
+    fs.copyFileSync(src, dest);
+    fs.unlinkSync(src);
+  }
+}
+
 router.post('/upload', upload.single('file'), (req, res) => {
   if (!req.file) return res.status(400).json({ message: '未收到文件或文件类型不支持' });
-  const rel = path.relative(config.uploadDir, req.file.path).replace(/\\/g, '/');
-  const type = typeOf(req.file.originalname);
-  const info = db
-    .prepare(`INSERT INTO materials (rel_path, root_index, abs_path, name, ext, type, library, source, size, created_at, updated_at)
-              VALUES (?,?,?,?,?,?,?,?,datetime('now','localtime'),datetime('now','localtime'))`)
-    .run(rel, -1, req.file.path, req.file.originalname, extOf(req.file.originalname), type, type === 'video' ? 'final' : 'raw', 'upload', req.file.size);
-  const id = info.lastInsertRowid;
-  enrich(id, req.file.path, type).then(() => res.json({ id, message: '上传成功' }));
+
+  const target = targetRootFor(req.body?.library);
+  if (target.error) {
+    fs.unlinkSync(req.file.path);
+    return res.status(400).json({ message: target.error });
+  }
+  if (!fs.existsSync(target.root)) fs.mkdirSync(target.root, { recursive: true });
+
+  const destAbs = uniqueDest(target.root, req.file.originalname);
+  moveFile(req.file.path, destAbs);
+
+  const type = typeOf(path.basename(destAbs));
+  const size = fs.statSync(destAbs).size;
+  const id = recordImported({
+    abs: destAbs,
+    root: target.root,
+    rootIndex: target.rootIndex,
+    library: target.library,
+    name: req.file.originalname,
+    type,
+    size,
+  });
+  enrich(id, destAbs, type).then(() => res.json({ id, message: '上传成功' })).catch(() => res.json({ id, message: '上传成功' }));
 });
 
 // ---------- 素材本机路径 / 定位文件夹 ----------

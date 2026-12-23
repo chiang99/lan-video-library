@@ -172,14 +172,30 @@ async function rescan() {
   reload();
 }
 
-function pickUpload() { fileInput.value?.click(); }
+// 上传入库：网页选文件，字节流复制到目标库目录，源文件保留在原处
+function pickUpload() {
+  const library = filters.library;
+  if (!library) {
+    ElMessage.warning('请先进入成片库或素材库视图再上传');
+    return;
+  }
+  fileInput.value?.click();
+}
+
 async function onUpload(e) {
   const files = e.target.files;
   if (!files?.length) return;
+  const library = filters.library;
+  if (!library) {
+    ElMessage.warning('请先进入成片库或素材库视图再上传');
+    e.target.value = '';
+    return;
+  }
   for (const f of files) {
     const fd = new FormData();
     fd.append('file', f);
-    await client.post('/materials/upload', fd);
+    fd.append('library', library);
+    await client.post('/materials/upload', fd, { timeout: 300000 });
   }
   ElMessage.success('上传完成');
   e.target.value = '';
@@ -200,6 +216,7 @@ async function saveDetail() {
       author: d.author, note: d.note, tags: d.tags, library: d.library,
     });
     ElMessage.success('已保存');
+    detail.value = await client.get(`/materials/${d.id}`);
     loadList();
   } finally { saving.value = false; }
 }
