@@ -1,25 +1,70 @@
 @echo off
-setlocal
+setlocal enabledelayedexpansion
 cd /d "%~dp0"
 
 REM ============================================================
 REM LAN Video Library - Launcher
-REM Double-click to start; close this black window to stop the service.
-REM On first run it installs dependencies and builds the frontend.
+REM Double-click to start. First run auto-provisions the Node runtime,
+REM installs dependencies and builds the frontend; later runs go offline.
+REM Close this black window to stop the service.
 REM ============================================================
 
-where node >nul 2>nul
-if errorlevel 1 (
-  echo [ERROR] Node.js not found. Install Node.js 20+ and add it to PATH.
-  echo Download: https://nodejs.org/
+REM ---- Locate / provision Node.js ----
+set "NODE_DIR="
+
+REM 1) Bundled portable runtime; download it on first run if missing
+if exist "%~dp0runtime\node\node.exe" (
+  set "NODE_DIR=%~dp0runtime\node"
+) else (
+  echo [0/3] First run: preparing Node.js runtime...
+  powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\prepare-runtime.ps1"
+  if exist "%~dp0runtime\node\node.exe" set "NODE_DIR=%~dp0runtime\node"
+)
+
+REM 2) Already on system PATH
+if not defined NODE_DIR (
+  where node >nul 2>nul
+  if not errorlevel 1 for /f "delims=" %%n in ('where node') do set "NODE_DIR=%%~dp"
+)
+
+REM 3) Common system-wide install locations
+if not defined NODE_DIR (
+  for %%D in (
+    "%ProgramFiles%\nodejs"
+    "%ProgramFiles(x86)%\nodejs"
+    "%LOCALAPPDATA%\Programs\nodejs"
+  ) do (
+    if exist "%%~D\node.exe" set "NODE_DIR=%%~D"
+  )
+)
+
+REM 4) Managed fallback: workbuddy bundled Node (latest version folder)
+if not defined NODE_DIR (
+  for /f "delims=" %%D in ('dir /b /ad "%USERPROFILE%\.workbuddy\binaries\node\versions\*" 2^>nul') do (
+    if exist "%USERPROFILE%\.workbuddy\binaries\node\versions\%%D\node.exe" set "NODE_DIR=%USERPROFILE%\.workbuddy\binaries\node\versions\%%D"
+  )
+)
+
+REM 5) Managed fallback: Doubao sandbox bundled Node
+if not defined NODE_DIR (
+  for /f "delims=" %%D in ('dir /b /ad "%LOCALAPPDATA%\Doubao\User Data\sandbox_runtime\bases\*\node" 2^>nul') do (
+    if exist "%%D\node.exe" set "NODE_DIR=%%D"
+  )
+)
+
+if not defined NODE_DIR (
+  echo [ERROR] Node.js could not be provisioned. Check network and retry,
+  echo or install Node.js 20+ manually: https://nodejs.org/
   pause
   exit /b 1
 )
 
+set "PATH=!NODE_DIR!;!PATH!"
+
 REM 1. Backend dependencies
 if not exist "node_modules" (
   echo [1/3] Installing backend dependencies...
-  npm install
+  npm install --registry=https://registry.npmmirror.com
   if errorlevel 1 (
     echo [ERROR] Backend dependencies install failed.
     pause
@@ -27,14 +72,16 @@ if not exist "node_modules" (
   )
 )
 
-REM 2. Frontend dependencies
-if not exist "web\node_modules" (
-  echo [2/3] Installing frontend dependencies...
-  npm --prefix web install
-  if errorlevel 1 (
-    echo [ERROR] Frontend dependencies install failed.
-    pause
-    exit /b 1
+REM 2. Frontend dependencies (only needed to rebuild web/dist)
+if not exist "web\dist" (
+  if not exist "web\node_modules" (
+    echo [2/3] Installing frontend dependencies...
+    npm --prefix web install --registry=https://registry.npmmirror.com
+    if errorlevel 1 (
+      echo [ERROR] Frontend dependencies install failed.
+      pause
+      exit /b 1
+    )
   )
 )
 

@@ -2,6 +2,9 @@
 node_modules/
 web/node_modules/
 
+# 内置便携 Node 运行时（随文件夹打包交付，不进 Git）
+runtime/
+
 # 环境与密钥
 .env
 .env.local

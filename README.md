@@ -43,6 +43,8 @@ lan-video-library/
 │   ├── src/views/          # 登录、素材库、账号管理、布局
 │   ├── src/components/     # 素材卡片
 │   └── src/api/           # axios 封装
+├── scripts/prepare-runtime.ps1 # 首次运行自动下载便携 Node 运行时
+├── runtime/node/           # 便携 Node 运行时（首次运行自动生成，已 gitignore）
 ├── data/                   # 数据库 / 上传 / 封面（已 gitignore）
 ├── start.bat               # Windows 启动器（双击启动）
 ├── stop.bat                # Windows 停止脚本
@@ -55,6 +57,8 @@ lan-video-library/
 ## 本地启动
 
 ### 1. 安装依赖
+
+> 双击 `start.bat` 首次运行会自动下载运行时并安装依赖，无需手动执行下面命令；这里仅用于开发模式。
 
 ```bash
 npm install
@@ -113,9 +117,29 @@ npm start
 
 注意事项：
 
-- 部署机需先安装 **Node.js 20+** 并加入系统 PATH；脚本会在启动前检测。
+- `start.bat` 首次运行会自动准备环境：下载便携 Node 运行时到 `runtime/node`、安装后端/前端依赖、构建前端；**只需联网一次**，之后可离线启动。运行时缺失时才回退到系统 PATH、常见安装目录或其他备用 Node。
+- 目标电脑要求 Windows x64；无需手动安装 Node.js。依赖安装优先走国内镜像 `registry.npmmirror.com`。
 - `start.bat` 的窗口关闭后服务就停止；自启项只在**用户登录后**拉起（未登录的后台状态不会运行）。
 - 自启快捷方式记录的是脚本所在目录路径，移动项目文件夹后需要重新运行一次 `install-autostart.bat`。
+
+### 6. 交付到其他电脑
+
+**方式 A：轻量源码包（默认，仓库内容）**
+
+仓库只含源码，不含运行时和依赖。把源码文件夹（或 Git 克隆）拷到目标 Windows x64 电脑后，双击 `start.bat`：首次联网自动下载 Node 运行时、装依赖、构建，完成后离线可用。
+
+**方式 B：离线包（目标机不能联网时）**
+
+先在一台能联网的电脑上双击 `start.bat` 把环境跑起来，让 `runtime/node/`、`node_modules/`、`web/dist/` 生成好，再把整个文件夹打包拷走。需要带上：
+
+- `runtime/`：便携 Node 运行时；
+- `node_modules/`、`web/node_modules/`：已安装的依赖（含原生数据库模块）；
+- `web/dist/`：前端构建产物；
+- `server/`、`web/src/`、`scripts/`、`*.bat`、`README.md`、`.env.example`；
+- `data/`、`.env`：按需携带（含本机数据库、素材目录配置和初始账号）。
+
+- 原生模块 `better-sqlite3` 按 Windows x64 + Node 22 编译；若目标是其他 CPU 架构或操作系统，需要在那台机器上重新执行 `npm install`。
+- `runtime/`、`node_modules/`、`data/` 均已在 `.gitignore` 排除，不进 Git。
 
 ## 默认账号
 
