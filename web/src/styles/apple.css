@@ -159,6 +159,13 @@ body {
     padding: 12px 12px 6px 16px;
     flex-shrink: 0;
   }
+  .el-dialog.is-fullscreen .el-dialog__headerbtn {
+    width: 44px;
+    height: 44px;
+    top: 4px;
+    right: 6px;
+  }
+  .el-dialog.is-fullscreen .el-dialog__headerbtn .el-icon { font-size: 20px; }
   .el-dialog.is-fullscreen .el-dialog__title {
     display: block;
     padding-right: 36px;

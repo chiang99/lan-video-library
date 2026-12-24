@@ -70,6 +70,9 @@
     >
       <div v-if="detail" class="detail">
         <div class="player">
+          <button type="button" class="m-close" aria-label="关闭返回" @click="detailVisible = false">
+            <el-icon><Close /></el-icon>
+          </button>
           <template v-if="detail.type === 'video'">
             <video
               ref="detailVideo"
@@ -454,6 +457,7 @@ onMounted(() => { loadMeta(); loadList(); });
 .muted-tip { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); padding: 4px 12px; border-radius: 999px; background: rgba(0, 0, 0, 0.6); color: #fff; font-size: 12px; white-space: nowrap; pointer-events: none; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
 .player-audio { width: 100%; }
 .placeholder-doc { color: #ccc; }
+.m-close { display: none; }
 .info { flex: 1; min-width: 250px; overflow: auto; font-size: 13px; }
 .info :deep(.el-descriptions__label), .info :deep(.el-descriptions__content),
 .info :deep(.el-form-item__label) { font-size: 13px; }
@@ -526,11 +530,21 @@ onMounted(() => { loadMeta(); loadList(); });
   .empty { padding: 40px 0; }
   .pager { margin-top: 16px; }
 
-  /* 详情弹窗全屏：视频在上居中，信息与表单在下，单列纵向滚动 */
+  /* 详情弹窗全屏：视频在上居中放大，信息与表单在下，单列纵向滚动 */
   .detail { flex-direction: column; align-items: stretch; gap: 14px; }
-  .player { align-self: center; height: min(46dvh, 560px); max-width: 100%; border-radius: 16px; }
+  .player { align-self: center; height: min(62dvh, 640px); max-width: 100%; border-radius: 16px; }
   .player-video, .player-img { border-radius: 16px; }
-  .muted-tip { white-space: normal; text-align: center; max-width: calc(100% - 16px); line-height: 1.35; }
+  .m-close {
+    display: flex; align-items: center; justify-content: center;
+    position: absolute; top: 10px; right: 10px; z-index: 3;
+    width: 40px; height: 40px; padding: 0; border: 0; border-radius: 999px;
+    background: rgba(0, 0, 0, 0.55); color: #fff;
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+  }
+  .m-close .el-icon { font-size: 21px; }
+  .m-close:active { transform: scale(0.92); }
+  .muted-tip { white-space: normal; text-align: center; max-width: calc(100% - 64px); line-height: 1.35; }
   .info { min-width: 0; width: 100%; overflow: visible; }
   .actions { justify-content: stretch; gap: 8px; }
   .actions .el-button { flex: 1; margin-left: 0; }
