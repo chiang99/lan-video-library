@@ -77,15 +77,27 @@ body {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.06);
 }
 
-/* 弹窗：大圆角 + 柔和投影 */
+/* 弹窗：遮罩层垂直水平居中 */
+.el-overlay,
+.el-overlay-dialog {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* 弹窗：大圆角 + 柔和投影，去掉默认 15vh 上边距 */
 .el-dialog {
   border-radius: 24px;
   box-shadow: 0 30px 80px rgba(0, 0, 0, 0.28);
   overflow: hidden;
+  margin-top: 0 !important;
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
 }
 .el-dialog__header { padding-top: 22px; }
 .el-dialog__title { font-weight: 600; }
-.el-dialog__body { padding: 18px 28px 24px; }
+.el-dialog__body { padding: 18px 28px 24px; overflow-y: auto; }
 .el-dialog__footer { padding-bottom: 20px; }
 
 /* 消息确认框 */
@@ -116,3 +128,16 @@ body {
 
 /* 描述列表 */
 .el-descriptions__label { font-weight: 500; }
+
+/* 隐藏弹窗/批注区滚动条（保留滚动功能），主内容区滚动条保留 */
+.el-dialog__body,
+.comments {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.el-dialog__body::-webkit-scrollbar,
+.comments::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  background: transparent;
+}
