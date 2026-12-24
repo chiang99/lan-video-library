@@ -3,6 +3,7 @@ const fs = require('fs');
 const config = require('../config');
 const { authenticate, requireAdmin } = require('../lib/auth');
 const settingsStore = require('../lib/settings');
+const { toolStatus } = require('../lib/media');
 
 const router = express.Router();
 
@@ -15,6 +16,7 @@ router.get('/', authenticate, (req, res) => {
     uploadDir: stored.uploadDir || 'data/uploads',
     finalRoots: config.finalRoots,
     rawRoots: config.rawRoots,
+    tools: toolStatus(),
   });
 });
 

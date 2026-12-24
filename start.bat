@@ -61,6 +61,11 @@ if not defined NODE_DIR (
 
 set "PATH=!NODE_DIR!;!PATH!"
 
+REM ---- Provision / locate FFmpeg (ffmpeg/ffprobe); missing toolchain does not block startup ----
+echo [tools] Preparing FFmpeg toolchain...
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\prepare-ffmpeg.ps1"
+if exist "%~dp0runtime\ffmpeg\bin" set "PATH=%~dp0runtime\ffmpeg\bin;!PATH!"
+
 REM 1. Backend dependencies
 if not exist "node_modules" (
   echo [1/3] Installing backend dependencies...

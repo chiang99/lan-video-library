@@ -44,7 +44,9 @@ lan-video-library/
 │   ├── src/components/     # 素材卡片
 │   └── src/api/           # axios 封装
 ├── scripts/prepare-runtime.ps1 # 首次运行自动下载便携 Node 运行时
+├── scripts/prepare-ffmpeg.ps1  # 探测并按需下载便携 FFmpeg（ffmpeg/ffprobe）
 ├── runtime/node/           # 便携 Node 运行时（首次运行自动生成，已 gitignore）
+├── runtime/ffmpeg/        # 便携 FFmpeg（首次运行自动生成，已 gitignore）
 ├── data/                   # 数据库 / 上传 / 封面（已 gitignore）
 ├── start.bat               # Windows 启动器（双击启动）
 ├── stop.bat                # Windows 停止脚本
@@ -132,7 +134,7 @@ npm start
 
 先在一台能联网的电脑上双击 `start.bat` 把环境跑起来，让 `runtime/node/`、`node_modules/`、`web/dist/` 生成好，再把整个文件夹打包拷走。需要带上：
 
-- `runtime/`：便携 Node 运行时；
+- `runtime/`：便携 Node 运行时与便携 FFmpeg（`runtime/node`、`runtime/ffmpeg`）；
 - `node_modules/`、`web/node_modules/`：已安装的依赖（含原生数据库模块）；
 - `web/dist/`：前端构建产物；
 - `server/`、`web/src/`、`scripts/`、`*.bat`、`README.md`、`.env.example`；

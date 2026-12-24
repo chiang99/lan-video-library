@@ -26,6 +26,15 @@
         </el-dropdown>
       </div>
     </header>
+    <el-alert
+      v-if="tools && (!tools.ffmpeg || !tools.ffprobe)"
+      class="tool-alert"
+      type="warning"
+      :closable="false"
+      show-icon
+    >
+      未检测到完整的 FFmpeg 工具链，视频封面、时长与分辨率暂不可用；图片素材可正常查看。
+    </el-alert>
     <main class="content">
       <router-view />
     </main>
@@ -69,7 +78,7 @@
 </template>
 
 <script setup>
-import { computed, reactive, ref } from 'vue';
+import { computed, reactive, ref, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import client from '../api/client';
@@ -85,6 +94,17 @@ const pwdForm = reactive({ oldPassword: '', newPassword: '' });
 const settingsDialog = ref(false);
 const settingsLoading = ref(false);
 const settingsForm = reactive({ finalRoot: '', rawRoot: '', uploadDir: 'data/uploads' });
+const tools = ref(null);
+
+async function loadTools() {
+  try {
+    const s = await client.get('/settings');
+    tools.value = s.tools || null;
+  } catch {
+    tools.value = null;
+  }
+}
+onMounted(loadTools);
 
 function onCommand(cmd) {
   if (cmd === 'logout') {
@@ -105,6 +125,7 @@ async function openSettings() {
     settingsForm.finalRoot = s.finalRoot || '';
     settingsForm.rawRoot = s.rawRoot || '';
     settingsForm.uploadDir = s.uploadDir || 'data/uploads';
+    tools.value = s.tools || null;
   } catch (e) {
     // 拦截器已提示
   }
@@ -164,5 +185,6 @@ async function changePassword() {
 .nav-link:hover { color: #1d1d1f; }
 .right .user { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .uname { font-size: 13px; color: #6e6e73; }
+.tool-alert { margin: 12px 32px 0; border-radius: 14px; }
 .content { flex: 1; overflow: auto; }
 </style>

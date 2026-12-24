@@ -170,8 +170,7 @@ async function enrichPending() {
     .prepare(
       `SELECT id, abs_path, type FROM materials
        WHERE (type = 'video' AND duration = 0)
-          OR (type = 'video' AND poster_path = '')
-          OR (type = 'image' AND poster_path = '')`
+          OR (type = 'video' AND poster_path = '')`
     )
     .all();
   const CONCURRENCY = 4;

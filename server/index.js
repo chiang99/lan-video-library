@@ -11,6 +11,7 @@ const materialsRouter = require('./routes/materials');
 const settingsRouter = require('./routes/settings');
 const { runScan, enrichPending } = require('./lib/scan');
 const settingsStore = require('./lib/settings');
+const { toolStatus } = require('./lib/media');
 
 // 读取后台保存的目录设置，覆盖 .env 默认值
 (() => {
@@ -53,6 +54,12 @@ app.listen(config.port, config.host, () => {
   console.log(`API 前缀:   ${config.apiPrefix}`);
   console.log(`成片库目录: ${config.finalRoots.join(' ; ') || '（未配置）'}`);
   console.log(`素材库目录: ${config.rawRoots.join(' ; ') || '（未配置）'}`);
+  const tools = toolStatus();
+  if (tools.ffmpeg && tools.ffprobe) {
+    console.log(`[tools] FFmpeg 工具链就绪: ffmpeg=${tools.ffmpegPath} ffprobe=${tools.ffprobePath}`);
+  } else {
+    console.warn(`[tools] 未检测到完整 FFmpeg 工具链（ffmpeg=${tools.ffmpeg}, ffprobe=${tools.ffprobe}），视频封面/时长/分辨率将不可用；图片可正常查看。可在 .env 配置 FFMPEG_PATH/FFPROBE_PATH 或将便携版放入 runtime/ffmpeg/bin。`);
+  }
   // 后台扫描初始目录，不阻塞启动
   setImmediate(async () => {
     try {
