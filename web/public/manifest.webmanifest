@@ -1,0 +1,16 @@
+{
+  "name": "片库 · 局域网视频素材管理",
+  "short_name": "片库",
+  "description": "局域网视频素材库：成片库、素材库、账号管理与批注",
+  "start_url": "/#/materials",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f5f5f7",
+  "theme_color": "#0071e3",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/apple-touch-icon.png", "sizes": "180x180", "type": "image/png", "purpose": "any" }
+  ]
+}

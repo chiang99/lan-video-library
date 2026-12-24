@@ -120,6 +120,31 @@ function removeMaterial(id) {
   db.prepare('DELETE FROM materials WHERE id=?').run(id);
 }
 
+// 彻底删除：磁盘文件 + 封面 + 关联记录（回收站清理 / 彻底删除时使用）
+function hardDeleteMaterial(m) {
+  if (!m) return;
+  try {
+    if (m.abs_path && fs.existsSync(m.abs_path)) fs.unlinkSync(m.abs_path);
+  } catch { /* 文件占用/已删除时忽略，继续清理记录 */ }
+  if (m.poster_path) {
+    const posterAbs = path.join(config.rootDir, m.poster_path);
+    try { if (fs.existsSync(posterAbs)) fs.unlinkSync(posterAbs); } catch { /* 忽略 */ }
+  }
+  db.prepare('DELETE FROM comments WHERE material_id=?').run(m.id);
+  db.prepare('DELETE FROM material_tags WHERE material_id=?').run(m.id);
+  db.prepare('DELETE FROM material_versions WHERE material_id=?').run(m.id);
+  db.prepare('DELETE FROM materials WHERE id=?').run(m.id);
+}
+
+// 回收站保留 7 天，过期自动彻底清理
+function purgeExpiredTrash() {
+  const expired = db
+    .prepare("SELECT * FROM materials WHERE deleted_at IS NOT NULL AND datetime(deleted_at) < datetime('now','localtime','-7 days')")
+    .all();
+  for (const m of expired) hardDeleteMaterial(m);
+  return expired.length;
+}
+
 // 扫描后对账：清理已不在当前配置目录下的旧记录，按物理文件去重，重算 root_index 并按目录归属对应库
 function reconcile() {
   const rows = db.prepare("SELECT id, abs_path, source, root_index, library FROM materials WHERE source='scan'").all();
@@ -144,7 +169,8 @@ function reconcile() {
 }
 
 function runScan(scope) {
-  // 先对账：清理已不在当前目录的旧记录、合并重复行，避免与唯一索引冲突
+  // 清理回收站中超过 7 天的过期记录，再做对账
+  try { purgeExpiredTrash(); } catch { /* 忽略清理失败 */ }
   reconcile();
   let scanned = 0;
   const walkGroup = (roots, offset, library) => {
@@ -169,8 +195,9 @@ async function enrichPending() {
   const pending = db
     .prepare(
       `SELECT id, abs_path, type FROM materials
-       WHERE (type = 'video' AND duration = 0)
-          OR (type = 'video' AND poster_path = '')`
+       WHERE deleted_at IS NULL
+         AND ((type = 'video' AND duration = 0)
+          OR (type = 'video' AND poster_path = ''))`
     )
     .all();
   const CONCURRENCY = 4;
@@ -191,4 +218,4 @@ async function enrichPending() {
   return { done, total: pending.length };
 }
 
-module.exports = { runScan, upsertFile, enrich, enrichPending, safeResolve, config };
+module.exports = { runScan, upsertFile, enrich, enrichPending, safeResolve, hardDeleteMaterial, purgeExpiredTrash, config };

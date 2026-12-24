@@ -1,5 +1,44 @@
 <template>
-  <div class="library">
+  <div
+    class="library"
+    @dragenter.prevent="onDragEnter"
+    @dragover.prevent
+    @dragleave.prevent="onDragLeave"
+    @drop.prevent="onDrop"
+  >
+    <!-- 标题区 -->
+    <div class="lib-head">
+      <div class="lib-title">
+        {{ pageTitle }} <span class="lib-count">共 {{ total }} 个</span>
+      </div>
+      <div class="head-actions">
+        <el-button text class="head-btn" @click="openTrash"><el-icon><Delete /></el-icon><span>回收站</span></el-button>
+        <el-button text class="head-btn" :type="selectMode ? 'primary' : ''" @click="selectMode ? exitSelectMode() : enterSelectMode()">
+          <el-icon><Select /></el-icon><span>{{ selectMode ? '退出多选' : '多选' }}</span>
+        </el-button>
+        <div v-if="!isMobile" class="view-toggle">
+          <button type="button" :class="{ on: viewMode === 'grid' }" title="网格视图" @click="setView('grid')"><el-icon><Grid /></el-icon></button>
+          <button type="button" :class="{ on: viewMode === 'list' }" title="列表视图" @click="setView('list')"><el-icon><List /></el-icon></button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 统计概览条 -->
+    <div class="stats-bar">
+      <button
+        v-for="st in statItems"
+        :key="st.key"
+        type="button"
+        class="stat-chip"
+        :class="[st.tone ? 'tone-' + st.tone : '', { active: st.active }]"
+        @click="st.onClick"
+      >
+        <span v-if="st.tone" class="stat-dot"></span>
+        <span class="stat-label">{{ st.label }}</span>
+        <span class="stat-num">{{ st.count }}</span>
+      </button>
+    </div>
+
     <!-- 筛选栏 -->
     <div class="filter-bar">
       <div class="left">
@@ -16,21 +55,18 @@
         <el-select v-model="filters.brand" placeholder="品牌" clearable filterable allow-create default-first-option class="w-140" @change="reload">
           <el-option v-for="b in meta.brands" :key="b" :label="b" :value="b" />
         </el-select>
-        <el-select v-model="filters.status" placeholder="状态" clearable class="w-160" @change="reload">
+        <el-select v-model="filters.status" placeholder="状态" multiple collapse-tags collapse-tags-tooltip clearable class="w-170" @change="reload">
           <el-option v-for="s in meta.statuses" :key="s" :label="s" :value="s" />
         </el-select>
-        <el-select v-model="filters.tag" placeholder="标签" clearable filterable allow-create default-first-option class="w-140" @change="reload">
+        <el-select v-model="filters.tag" placeholder="标签" multiple collapse-tags collapse-tags-tooltip clearable filterable allow-create default-first-option class="w-160" @change="reload">
           <el-option v-for="t in meta.tags" :key="t" :label="t" :value="t" />
         </el-select>
-        <el-select v-model="filters.sort" placeholder="排序" class="w-150 sort-select" @change="reload">
-          <el-option label="最新优先" value="newest" />
-          <el-option label="名称 A→Z" value="name" />
-          <el-option label="名称 Z→A" value="name_desc" />
-          <el-option label="大小从大到小" value="size" />
+        <el-select v-model="filters.sort" placeholder="排序" class="w-160 sort-select" @change="reload">
+          <el-option v-for="s in SORT_OPTIONS" :key="s.value" :label="s.label" :value="s.value" />
         </el-select>
       </div>
       <div class="right">
-        <el-input v-model="filters.search" placeholder="搜索名称 / 备注" clearable class="w-220" @keyup.enter="reload" @clear="reload">
+        <el-input v-model="filters.search" placeholder="搜索名称 / 备注 / 标签 / 作者 / ID" clearable class="w-240" @input="onSearchInput" @keyup.enter="onSearchEnter" @clear="onSearchClear">
           <template #prefix><el-icon><Search /></el-icon></template>
         </el-input>
         <el-button class="m-filter-btn" :type="activeFilterCount ? 'primary' : 'default'" plain @click="filterSheet = true">
@@ -38,17 +74,104 @@
         </el-button>
         <el-button class="act-btn" @click="rescan"><el-icon><Refresh /></el-icon> 重新扫描</el-button>
         <el-button class="act-btn" type="primary" @click="pickUpload"><el-icon><Upload /></el-icon> 上传入库</el-button>
-        <input ref="fileInput" type="file" hidden multiple @change="onUpload" />
+        <input ref="fileInput" type="file" hidden multiple @change="onUploadChange" />
       </div>
     </div>
 
-    <!-- 网格 -->
-    <div v-if="list.length" class="grid">
-      <MaterialCard v-for="item in list" :key="item.id" :item="item" @open="openDetail" />
+    <!-- 已生效筛选 chips -->
+    <div v-if="chips.length" class="chips-row">
+      <span v-for="c in chips" :key="c.key" class="fchip">
+        {{ c.label }}
+        <button type="button" aria-label="移除筛选" @click="c.rm()"><el-icon><Close /></el-icon></button>
+      </span>
+      <button type="button" class="fchip-clear" @click="resetAll">清空全部</button>
     </div>
-    <el-empty v-else description="暂无素材，可点击右上角上传或重新扫描目录" class="empty" />
 
-    <div class="pager">
+    <!-- 首次加载骨架 -->
+    <div v-if="loading" class="grid">
+      <div v-for="n in 12" :key="n" class="sk-card">
+        <div class="lv-skeleton sk-cover"></div>
+        <div class="lv-skeleton sk-line"></div>
+        <div class="lv-skeleton sk-line short"></div>
+      </div>
+    </div>
+
+    <!-- 网格视图 -->
+    <template v-else-if="effectiveView === 'grid'">
+      <div v-if="list.length" class="grid">
+        <MaterialCard
+          v-for="item in list"
+          :key="item.id"
+          :item="item"
+          :select-mode="selectMode"
+          :selected="isSelected(item.id)"
+          @open="openDetail"
+          @toggle="toggleSelect"
+          @favorite="toggleFavorite"
+          @status="onCardStatus"
+          @longpress="onCardLongPress"
+        />
+      </div>
+      <div v-else class="empty-box">
+        <el-empty :description="emptyText" :image-size="96">
+          <el-button v-if="hasAnyFilter" type="primary" plain @click="resetAll">清空筛选</el-button>
+        </el-empty>
+      </div>
+    </template>
+
+    <!-- 列表视图（仅桌面） -->
+    <template v-else>
+      <div v-if="list.length" class="list-view">
+        <div class="lv-head">
+          <span class="c-check"></span>
+          <span class="c-name">名称</span>
+          <span class="c-status">状态</span>
+          <span class="c-cat">类目</span>
+          <span class="c-brand">品牌</span>
+          <span class="c-size">大小</span>
+          <span class="c-star"></span>
+        </div>
+        <div
+          v-for="item in list"
+          :key="item.id"
+          class="lv-row"
+          :class="{ selected: selectMode && isSelected(item.id) }"
+          @click="selectMode ? toggleSelect(item) : openDetail(item)"
+        >
+          <span class="c-check">
+            <el-checkbox v-if="selectMode" :model-value="isSelected(item.id)" @click.stop @change="toggleSelect(item)" />
+          </span>
+          <div class="c-name">
+            <div class="lv-thumb">
+              <img v-if="item.posterUrl" :src="withToken(item.posterUrl)" alt="" loading="lazy" />
+              <el-icon v-else><VideoCamera /></el-icon>
+              <span v-if="item.duration" class="lv-dur">{{ fmtDuration(item.duration) }}</span>
+            </div>
+            <div class="lv-text">
+              <div class="lv-title" :title="item.name">{{ item.name }}</div>
+              <div class="lv-sub">{{ item.author || '—' }} · {{ fmtRelative(item.updatedAt) }}</div>
+            </div>
+          </div>
+          <span class="c-status"><span class="lv-status" :class="'tone-' + statusTone(item.status)">{{ item.status }}</span></span>
+          <span class="c-cat">{{ item.category || '—' }}</span>
+          <span class="c-brand">{{ item.brand || '—' }}</span>
+          <span class="c-size">{{ item.sizeText }}</span>
+          <span class="c-star">
+            <button type="button" class="row-star" :class="{ on: item.favorite }" :title="item.favorite ? '取消收藏' : '收藏'" @click.stop="toggleFavorite(item)">
+              <el-icon><StarFilled v-if="item.favorite" /><Star v-else /></el-icon>
+            </button>
+          </span>
+        </div>
+      </div>
+      <div v-else class="empty-box">
+        <el-empty :description="emptyText" :image-size="96">
+          <el-button v-if="hasAnyFilter" type="primary" plain @click="resetAll">清空筛选</el-button>
+        </el-empty>
+      </div>
+    </template>
+
+    <!-- 桌面分页 -->
+    <div v-if="!loading && !isMobile && total > pageSize" class="pager">
       <el-pagination
         layout="total, prev, pager, next"
         :total="total"
@@ -57,21 +180,73 @@
         @current-change="onPage"
       />
     </div>
+    <!-- 手机：加载更多 -->
+    <div v-if="!loading && isMobile && list.length && list.length < total" class="load-more">
+      <el-button round :loading="loadingMore" @click="loadMore">加载更多（还有 {{ total - list.length }} 个）</el-button>
+    </div>
+
+    <!-- 批量操作条 -->
+    <transition name="batch">
+      <div v-if="selectMode" class="batch-bar">
+        <span class="bb-count">已选 {{ selectedCount }} 项</span>
+        <button type="button" class="bb-btn" @click="toggleSelectAllPage">{{ allPageSelected ? '取消本页' : '全选本页' }}</button>
+        <el-dropdown trigger="click" @command="(v) => batchSet('status', v)">
+          <button type="button" class="bb-btn">状态<el-icon><ArrowDown /></el-icon></button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item v-for="s in meta.statuses" :key="s" :command="s">{{ s }}</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+        <el-dropdown trigger="click" @command="(v) => batchSet('category', v)">
+          <button type="button" class="bb-btn">类目<el-icon><ArrowDown /></el-icon></button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item v-for="c in meta.categories" :key="c" :command="c">{{ c }}</el-dropdown-item>
+              <el-dropdown-item command="__custom__" divided>自定义…</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+        <el-dropdown trigger="click" @command="(v) => batchSet('brand', v)">
+          <button type="button" class="bb-btn">品牌<el-icon><ArrowDown /></el-icon></button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item v-for="b in meta.brands" :key="b" :command="b">{{ b }}</el-dropdown-item>
+              <el-dropdown-item command="__custom__" divided>自定义…</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+        <el-dropdown trigger="click" @command="(v) => batchSet('tag', v)">
+          <button type="button" class="bb-btn">加标签<el-icon><ArrowDown /></el-icon></button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item v-for="t in meta.tags" :key="t" :command="t">{{ t }}</el-dropdown-item>
+              <el-dropdown-item command="__custom__" divided>自定义…</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+        <button type="button" class="bb-btn" @click="batchDownload">下载</button>
+        <button type="button" class="bb-btn danger" @click="batchDelete">移入回收站</button>
+        <button type="button" class="bb-btn" @click="exitSelectMode">退出</button>
+      </div>
+    </transition>
 
     <!-- 详情弹窗 -->
     <el-dialog
       v-model="detailVisible"
       :title="detail?.name || '素材详情'"
-      :width="isMobile ? '100vw' : '860px'"
+      :width="isMobile ? '100vw' : '880px'"
       :fullscreen="isMobile"
+      :before-close="handleBeforeClose"
       destroy-on-close
       class="detail-dialog"
       @opened="tryDetailPlay"
+      @closed="onDetailClosed"
     >
       <div v-if="detail" class="detail">
         <div class="media-col">
-          <div class="player">
-            <button type="button" class="m-close" aria-label="关闭返回" @click="detailVisible = false">
+          <div class="player" @touchstart.passive="onPlayerTouchStart" @touchend="onPlayerTouchEnd">
+            <button type="button" class="m-close" aria-label="关闭返回" @click="requestClose">
               <el-icon><Close /></el-icon>
             </button>
             <template v-if="detail.type === 'video'">
@@ -92,23 +267,20 @@
             <div v-else class="placeholder-doc">文档：{{ detail.name }}</div>
           </div>
           <div class="detail-nav">
-            <button
-              type="button"
-              class="nav-btn prev"
-              :disabled="!hasPrev || switching"
-              @click="switchDetail(-1)"
-            >
+            <button type="button" class="nav-btn edge" :disabled="!hasPrev || switching" title="第一个（Home）" @click="jumpTo('first')">
+              <el-icon><DArrowLeft /></el-icon>
+            </button>
+            <button type="button" class="nav-btn prev" :disabled="!hasPrev || switching" @click="switchDetail(-1)">
               <el-icon><ArrowLeft /></el-icon>
               <span>上一个</span>
             </button>
-            <button
-              type="button"
-              class="nav-btn next"
-              :disabled="!hasNext || switching"
-              @click="switchDetail(1)"
-            >
+            <span class="nav-pos">{{ detailPos }} / {{ detailTotal }}</span>
+            <button type="button" class="nav-btn next" :disabled="!hasNext || switching" @click="switchDetail(1)">
               <span>下一个</span>
               <el-icon><ArrowRight /></el-icon>
+            </button>
+            <button type="button" class="nav-btn edge" :disabled="!hasNext || switching" title="最后一个（End）" @click="jumpTo('last')">
+              <el-icon><DArrowRight /></el-icon>
             </button>
           </div>
         </div>
@@ -116,9 +288,12 @@
           <el-descriptions :column="1" size="small" border>
             <el-descriptions-item label="ID">{{ detail.id }}</el-descriptions-item>
             <el-descriptions-item label="类型">{{ typeLabel(detail.type) }}</el-descriptions-item>
+            <el-descriptions-item label="时长">{{ detail.duration ? fmtDuration(detail.duration) : '—' }}</el-descriptions-item>
+            <el-descriptions-item label="分辨率">{{ detail.width && detail.height ? `${detail.width} × ${detail.height}` : '—' }}</el-descriptions-item>
             <el-descriptions-item label="大小">{{ detail.sizeText }}</el-descriptions-item>
             <el-descriptions-item label="来源">{{ detail.source === 'upload' ? '上传入库' : '目录扫描' }}</el-descriptions-item>
-            <el-descriptions-item label="上传时间">{{ detail.createdAt }}</el-descriptions-item>
+            <el-descriptions-item label="入库时间">{{ detail.createdAt }}</el-descriptions-item>
+            <el-descriptions-item label="最近更新">{{ detail.updatedAt }}</el-descriptions-item>
           </el-descriptions>
 
           <el-form label-width="70px" class="meta-form">
@@ -155,30 +330,42 @@
             </el-form-item>
           </el-form>
 
-          <div class="actions">
-            <el-button type="primary" :loading="saving" @click="saveDetail">保存信息</el-button>
-            <el-button @click="downloadDetail"><el-icon><Download /></el-icon> 下载</el-button>
-            <el-dropdown @command="onMore">
-              <el-button>更多<el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
-              <template #dropdown>
-                <el-dropdown-menu>
-                  <el-dropdown-item command="copy">复制路径</el-dropdown-item>
-                  <el-dropdown-item command="folder">打开文件夹</el-dropdown-item>
-                  <el-dropdown-item command="delete" divided>删除文件</el-dropdown-item>
-                </el-dropdown-menu>
-              </template>
-            </el-dropdown>
+          <div class="actions-wrap">
+            <div class="actions">
+              <el-dropdown split-button type="primary" :disabled="saving" @click="saveDetail(false)" @command="onSaveCmd">
+                {{ saving ? '保存中…' : '保存信息' }}
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item command="next">保存并下一个</el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
+              <el-button @click="downloadDetail"><el-icon><Download /></el-icon> 下载</el-button>
+              <el-dropdown @command="onMore">
+                <el-button>更多<el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item command="copy">复制路径</el-dropdown-item>
+                    <el-dropdown-item command="folder">在服务器上打开所在文件夹</el-dropdown-item>
+                    <el-dropdown-item command="delete" divided>移入回收站</el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
+            </div>
+            <div v-if="dirty" class="dirty-tip"><span class="dirty-dot"></span>有未保存的修改</div>
           </div>
 
           <div class="comments">
             <div class="cm-title">批注（{{ detail.comments?.length || 0 }}）</div>
             <div v-for="c in detail.comments" :key="c.id" class="cm-item">
               <span class="cm-author">{{ c.author }}</span>
-              <span class="cm-time">{{ fmtTime(c.time_offset) }}</span>
+              <button v-if="c.time_offset" type="button" class="cm-time" title="跳转到该时间点" @click="seekTo(c.time_offset)">
+                {{ fmtDuration(c.time_offset) }}
+              </button>
               <div class="cm-content">{{ c.content }}</div>
             </div>
             <div class="cm-add">
-              <el-input v-model="commentText" placeholder="添加批注，可附时间点" @keyup.enter="addComment" />
+              <el-input v-model="commentText" :placeholder="detail.type === 'video' ? '添加批注（自动记录当前播放时间）' : '添加批注'" @keyup.enter="addComment" />
               <el-button size="small" type="primary" @click="addComment">批注</el-button>
             </div>
           </div>
@@ -186,7 +373,30 @@
       </div>
     </el-dialog>
 
-    <!-- 手机端筛选面板（底部弹出）：类目 / 品牌 / 状态 / 标签 / 排序 -->
+    <!-- 回收站弹窗 -->
+    <el-dialog v-model="trashVisible" title="回收站" :width="isMobile ? '94vw' : '700px'">
+      <div class="trash-tip">删除的素材会在这里保留 7 天，到期自动彻底删除；期间可随时还原。</div>
+      <div v-if="trashLoading" class="trash-empty">加载中…</div>
+      <el-empty v-else-if="!trashItems.length" description="回收站是空的" :image-size="70" />
+      <div v-else class="trash-list">
+        <div v-for="t in trashItems" :key="t.id" class="trash-item">
+          <div class="trash-thumb">
+            <img v-if="t.posterUrl" :src="withToken(t.posterUrl)" alt="" />
+            <el-icon v-else><VideoCamera /></el-icon>
+          </div>
+          <div class="trash-info">
+            <div class="trash-name" :title="t.name">{{ t.name }}</div>
+            <div class="trash-sub">ID {{ t.id }} · {{ t.sizeText }} · 删除于 {{ t.deletedAt }} · <b>剩余 {{ t.daysLeft }} 天</b></div>
+          </div>
+          <div class="trash-ops">
+            <el-button size="small" type="primary" plain @click="restoreTrash(t)">还原</el-button>
+            <el-button size="small" plain class="danger-btn" @click="purgeTrash(t)">彻底删除</el-button>
+          </div>
+        </div>
+      </div>
+    </el-dialog>
+
+    <!-- 手机端筛选面板（底部弹出）：排序 / 类目 / 品牌 / 多选状态 / 多选标签 -->
     <transition name="sheet">
       <div v-if="filterSheet" class="sheet-mask" @click.self="filterSheet = false">
         <div class="sheet-panel">
@@ -196,10 +406,7 @@
             <div class="sheet-field span2">
               <label>排序</label>
               <el-select v-model="filters.sort" class="w-full" @change="reload">
-                <el-option label="最新优先" value="newest" />
-                <el-option label="名称 A→Z" value="name" />
-                <el-option label="名称 Z→A" value="name_desc" />
-                <el-option label="大小从大到小" value="size" />
+                <el-option v-for="s in SORT_OPTIONS" :key="s.value" :label="s.label" :value="s.value" />
               </el-select>
             </div>
             <div class="sheet-field">
@@ -214,23 +421,59 @@
                 <el-option v-for="b in meta.brands" :key="b" :label="b" :value="b" />
               </el-select>
             </div>
-            <div class="sheet-field">
-              <label>状态</label>
-              <el-select v-model="filters.status" placeholder="全部" clearable class="w-full" @change="reload">
+            <div class="sheet-field span2">
+              <label>状态（可多选）</label>
+              <el-select v-model="filters.status" placeholder="全部" multiple collapse-tags collapse-tags-tooltip clearable class="w-full" @change="reload">
                 <el-option v-for="s in meta.statuses" :key="s" :label="s" :value="s" />
               </el-select>
             </div>
-            <div class="sheet-field">
-              <label>标签</label>
-              <el-select v-model="filters.tag" placeholder="全部" clearable filterable allow-create default-first-option class="w-full" @change="reload">
+            <div class="sheet-field span2">
+              <label>标签（可多选）</label>
+              <el-select v-model="filters.tag" placeholder="全部" multiple collapse-tags collapse-tags-tooltip clearable filterable allow-create default-first-option class="w-full" @change="reload">
                 <el-option v-for="t in meta.tags" :key="t" :label="t" :value="t" />
               </el-select>
             </div>
           </div>
           <div class="sheet-actions">
-            <el-button @click="resetFilters">重置</el-button>
+            <el-button @click="resetAll">重置</el-button>
             <el-button type="primary" @click="filterSheet = false">完成</el-button>
           </div>
+        </div>
+      </div>
+    </transition>
+
+    <!-- 上传队列面板 -->
+    <div v-if="uploadPanelOpen && uploadQueue.length" class="upload-panel">
+      <div class="up-head">
+        <span>上传队列 · {{ uploadDoneCount }}/{{ uploadQueue.length }}</span>
+        <button type="button" class="up-close" :disabled="uploadingCount > 0" :title="uploadingCount > 0 ? '上传完成后可关闭' : '关闭'" @click="closeUploadPanel">
+          <el-icon><Close /></el-icon>
+        </button>
+      </div>
+      <div class="up-list">
+        <div v-for="t in uploadQueue" :key="t.uid" class="up-item">
+          <div class="up-row">
+            <span class="up-name" :title="t.name">{{ t.name }}</span>
+            <span class="up-state" :class="t.status">{{ stateText(t) }}</span>
+          </div>
+          <el-progress
+            :percentage="t.progress"
+            :stroke-width="4"
+            :show-text="false"
+            :status="t.status === 'error' || t.status === 'skip' ? 'exception' : t.status === 'done' ? 'success' : undefined"
+          />
+          <div v-if="t.error" class="up-err">{{ t.error }}</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 整页拖拽上传遮罩 -->
+    <transition name="fade">
+      <div v-if="dragOver" class="drop-mask">
+        <div class="drop-inner">
+          <el-icon :size="46"><UploadFilled /></el-icon>
+          <div class="drop-title">松开即可上传到{{ pageTitle }}</div>
+          <div class="drop-sub">{{ dragCount ? `共 ${dragCount} 个文件` : '支持视频 / 图片 / 音频 / 文档' }}</div>
         </div>
       </div>
     </transition>
@@ -239,160 +482,627 @@
 
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import client from '../api/client';
 import MaterialCard from '../components/MaterialCard.vue';
 import { useIsMobile } from '../composables/useMobile';
+import { STATUS_LIST, statusTone } from '../utils/status';
+import { fmtDuration, fmtRelative } from '../utils/format';
 
 const route = useRoute();
+const router = useRouter();
 const isMobile = useIsMobile();
-const filters = reactive({ type: '', library: route.meta.library || '', category: '', brand: '', status: '', tag: '', search: '', sort: 'newest' });
-const meta = ref({ categories: [], brands: [], statuses: [], authors: [], tags: [] });
+
+const SORT_OPTIONS = [
+  { label: '最新优先', value: 'newest' },
+  { label: '最近更新', value: 'updated' },
+  { label: '名称 A→Z', value: 'name' },
+  { label: '名称 Z→A', value: 'name_desc' },
+  { label: '大小从大到小', value: 'size' },
+  { label: '时长从长到短', value: 'duration' },
+  { label: '分辨率从高到低', value: 'res' },
+];
+
+const pageTitle = computed(() => route.meta.title || '素材库');
+
+const filters = reactive({
+  type: '', library: route.meta.library || '', category: '', brand: '',
+  status: [], tag: [], search: '', sort: 'newest', favorite: false,
+});
+const meta = ref({ categories: [], brands: [], statuses: STATUS_LIST, authors: [], tags: [] });
+const stats = ref({ total: 0, favorite: 0, groups: {} });
 const list = ref([]);
 const total = ref(0);
 const page = ref(1);
-const pageSize = 60;
+const listStartPage = ref(1);
+const pageSize = computed(() => (isMobile.value ? 24 : 60));
+const loading = ref(false);
+const loadingMore = ref(false);
 const filterSheet = ref(false);
 
-// 手机端筛选按钮上的角标：有几个筛选条处在非默认状态
-const activeFilterCount = computed(() =>
-  ['category', 'brand', 'status', 'tag'].filter((k) => filters[k]).length + (filters.sort !== 'newest' ? 1 : 0)
-);
+// 视图模式（桌面网格/列表，记忆到 localStorage；手机仅网格）
+const viewMode = ref(localStorage.getItem('lv_view') === 'list' ? 'list' : 'grid');
+const effectiveView = computed(() => (isMobile.value ? 'grid' : viewMode.value));
+function setView(v) {
+  viewMode.value = v;
+  localStorage.setItem('lv_view', v);
+}
 
-function resetFilters() {
+// ---------- 多选批量 ----------
+const selectMode = ref(false);
+const selectedIds = ref(new Set());
+const selectedCount = computed(() => selectedIds.value.size);
+function isSelected(id) { return selectedIds.value.has(id); }
+function toggleSelect(item) {
+  const s = new Set(selectedIds.value);
+  if (s.has(item.id)) s.delete(item.id); else s.add(item.id);
+  selectedIds.value = s;
+}
+function enterSelectMode() { selectMode.value = true; }
+function exitSelectMode() { selectMode.value = false; selectedIds.value = new Set(); }
+function onCardLongPress(item) {
+  if (selectMode.value) return;
+  selectMode.value = true;
+  selectedIds.value = new Set([item.id]);
+}
+const allPageSelected = computed(() => list.value.length > 0 && list.value.every((i) => selectedIds.value.has(i.id)));
+function toggleSelectAllPage() {
+  const s = new Set(selectedIds.value);
+  if (allPageSelected.value) list.value.forEach((i) => s.delete(i.id));
+  else list.value.forEach((i) => s.add(i.id));
+  selectedIds.value = s;
+}
+
+async function runBatch(action, value) {
+  if (!selectedCount.value) { ElMessage.warning('请先选择素材'); return; }
+  const ids = [...selectedIds.value];
+  const res = await client.post('/materials/batch', { ids, action, value });
+  ElMessage.success(res.message || '已处理');
+  if (action === 'delete') exitSelectMode();
+  loadMeta(); loadStats(); reload();
+}
+function batchSet(kind, value) {
+  if (!value) return;
+  if (value === '__custom__') { askCustom(kind); return; }
+  if (kind === 'tag') runBatch('addTag', value);
+  else runBatch(kind, value);
+}
+async function askCustom(kind) {
+  const names = { category: '类目', brand: '品牌', tag: '标签' };
+  let value = '';
+  try {
+    const r = await ElMessageBox.prompt(`输入要设置为的${names[kind]}名称`, `自定义${names[kind]}`, {
+      confirmButtonText: '确定', cancelButtonText: '取消',
+      inputValidator: (v) => !!(v && v.trim()) || '不能为空',
+    });
+    value = r.value.trim();
+  } catch { return; }
+  runBatch(kind === 'tag' ? 'addTag' : kind, value);
+}
+function batchDownload() {
+  const items = list.value.filter((i) => selectedIds.value.has(i.id));
+  if (!items.length) { ElMessage.warning('请先选择素材'); return; }
+  items.forEach((it, idx) => {
+    setTimeout(() => {
+      const a = document.createElement('a');
+      a.href = withToken(it.streamUrl);
+      a.download = it.name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    }, idx * 350);
+  });
+  ElMessage.success(`开始下载 ${items.length} 个素材`);
+}
+async function batchDelete() {
+  const n = selectedCount.value;
+  if (!n) { ElMessage.warning('请先选择素材'); return; }
+  try {
+    await ElMessageBox.confirm(`已选的 ${n} 个素材将移入回收站，7 天内可还原。`, '移入回收站', {
+      type: 'warning', confirmButtonText: '移入回收站', cancelButtonText: '取消', confirmButtonClass: 'el-button--danger',
+    });
+  } catch { return; }
+  runBatch('delete', '');
+}
+
+// ---------- 统计概览 ----------
+const rejectStatuses = computed(() => {
+  const all = meta.value.statuses?.length ? meta.value.statuses : STATUS_LIST;
+  return all.filter((s) => s.includes('驳回'));
+});
+const statItems = computed(() => {
+  const g = stats.value.groups || {};
+  const cur = filters.status;
+  const isStatus = (arr) => cur.length === arr.length && arr.every((s) => cur.includes(s));
+  const toggleStatus = (arr) => {
+    filters.status = isStatus(arr) ? [] : [...arr];
+    filters.favorite = false;
+    reload();
+  };
+  return [
+    { key: 'all', label: '全部', count: stats.value.total || 0, active: !filters.favorite && cur.length === 0, onClick: () => { filters.favorite = false; filters.status = []; reload(); } },
+    { key: 'pending', tone: 'pending', label: '待审核', count: g.pending || 0, active: isStatus(['待审核']), onClick: () => toggleStatus(['待审核']) },
+    { key: 'ready', tone: 'ready', label: '待上线', count: g.ready || 0, active: isStatus(['审核通过-待上线']), onClick: () => toggleStatus(['审核通过-待上线']) },
+    { key: 'online', tone: 'online', label: '已上线', count: g.online || 0, active: isStatus(['已上线']), onClick: () => toggleStatus(['已上线']) },
+    { key: 'rejected', tone: 'rejected', label: '驳回', count: g.rejected || 0, active: cur.length > 0 && cur.every((s) => s.includes('驳回')), onClick: () => toggleStatus(rejectStatuses.value) },
+    { key: 'hot', tone: 'hot', label: '爆量', count: g.hot || 0, active: isStatus(['爆量了']), onClick: () => toggleStatus(['爆量了']) },
+    { key: 'fav', label: '★ 收藏', count: stats.value.favorite || 0, active: filters.favorite, onClick: () => { filters.favorite = !filters.favorite; if (filters.favorite) filters.status = []; reload(); } },
+  ];
+});
+
+// ---------- 筛选 chips ----------
+const chips = computed(() => {
+  const out = [];
+  if (filters.type) out.push({ key: 'type', label: `类型：${typeLabel(filters.type)}`, rm: () => { filters.type = ''; reload(); } });
+  if (filters.category) out.push({ key: 'category', label: `类目：${filters.category}`, rm: () => { filters.category = ''; reload(); } });
+  if (filters.brand) out.push({ key: 'brand', label: `品牌：${filters.brand}`, rm: () => { filters.brand = ''; reload(); } });
+  const st = filters.status;
+  if (st.length) {
+    const allRej = st.every((s) => s.includes('驳回'));
+    const text = allRej ? '驳回' : `${st.slice(0, 2).join('、')}${st.length > 2 ? ` +${st.length - 2}` : ''}`;
+    out.push({ key: 'status', label: `状态：${text}`, rm: () => { filters.status = []; reload(); } });
+  }
+  if (filters.tag.length) out.push({ key: 'tag', label: `标签：${filters.tag.join('、')}`, rm: () => { filters.tag = []; reload(); } });
+  if (filters.favorite) out.push({ key: 'fav', label: '★ 仅看收藏', rm: () => { filters.favorite = false; reload(); } });
+  if (filters.sort !== 'newest') {
+    const s = SORT_OPTIONS.find((o) => o.value === filters.sort);
+    out.push({ key: 'sort', label: `排序：${s?.label || filters.sort}`, rm: () => { filters.sort = 'newest'; reload(); } });
+  }
+  if (filters.search) out.push({ key: 'q', label: `搜索：${filters.search}`, rm: () => { filters.search = ''; reload(); } });
+  return out;
+});
+const activeFilterCount = computed(() => chips.value.filter((c) => c.key !== 'q').length);
+const hasAnyFilter = computed(() => chips.value.length > 0);
+const emptyText = computed(() => (hasAnyFilter.value ? '没有符合当前筛选的素材' : '暂无素材，可点击右上角上传或重新扫描目录'));
+
+function resetAll() {
+  filters.type = '';
   filters.category = '';
   filters.brand = '';
-  filters.status = '';
-  filters.tag = '';
+  filters.status = [];
+  filters.tag = [];
+  filters.favorite = false;
+  filters.search = '';
   filters.sort = 'newest';
+  clearTimeout(searchTimer);
   reload();
 }
 
+// ---------- 搜索防抖 ----------
+let searchTimer = null;
+function onSearchInput() {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => reload(), 300);
+}
+function onSearchEnter() {
+  clearTimeout(searchTimer);
+  reload();
+}
+function onSearchClear() {
+  clearTimeout(searchTimer);
+  reload();
+}
+onBeforeUnmount(() => clearTimeout(searchTimer));
+
+// ---------- URL 同步 ----------
+let syncGuard = false;
+function parseHashQuery() {
+  const hash = window.location.hash || '';
+  const qi = hash.indexOf('?');
+  const out = {};
+  if (qi === -1) return out;
+  const sp = new URLSearchParams(hash.slice(qi + 1));
+  for (const [k, v] of sp.entries()) out[k] = v;
+  return out;
+}
+function applyQueryToFilters(q) {
+  filters.type = q.type || '';
+  filters.category = q.category || '';
+  filters.brand = q.brand || '';
+  filters.status = q.status ? q.status.split(',').filter(Boolean) : [];
+  filters.tag = q.tag ? q.tag.split(',').filter(Boolean) : [];
+  filters.search = q.q || '';
+  filters.sort = SORT_OPTIONS.some((o) => o.value === q.sort) ? q.sort : 'newest';
+  filters.favorite = q.fav === '1';
+  page.value = isMobile.value ? 1 : Math.max(1, Number(q.page) || 1);
+  listStartPage.value = page.value;
+}
+function syncQuery() {
+  if (syncGuard) return;
+  const q = {};
+  if (filters.type) q.type = filters.type;
+  if (filters.category) q.category = filters.category;
+  if (filters.brand) q.brand = filters.brand;
+  if (filters.status.length) q.status = filters.status.join(',');
+  if (filters.tag.length) q.tag = filters.tag.join(',');
+  if (filters.search) q.q = filters.search;
+  if (filters.sort !== 'newest') q.sort = filters.sort;
+  if (filters.favorite) q.fav = '1';
+  if (page.value > 1) q.page = String(page.value);
+  syncGuard = true;
+  Promise.resolve(router.replace({ path: route.path, query: q })).finally(() => { syncGuard = false; });
+}
+
+// ---------- 数据加载 ----------
+function buildParams() {
+  return {
+    type: filters.type,
+    library: filters.library,
+    category: filters.category,
+    brand: filters.brand,
+    status: filters.status.join(','),
+    tag: filters.tag.join(','),
+    search: filters.search,
+    sort: filters.sort,
+    favorite: filters.favorite ? '1' : '',
+  };
+}
+async function loadMeta() {
+  meta.value = await client.get('/materials/meta/filters');
+}
+async function loadStats() {
+  stats.value = await client.get('/materials/stats', { params: { library: filters.library } });
+}
+async function fetchPage(p, append = false) {
+  const res = await client.get('/materials', { params: { ...buildParams(), page: p, pageSize: pageSize.value } });
+  total.value = res.total;
+  if (append && isMobile.value) {
+    const seen = new Set(list.value.map((i) => i.id));
+    list.value = [...list.value, ...res.items.filter((i) => !seen.has(i.id))];
+    page.value = p;
+  } else {
+    list.value = res.items;
+    page.value = p;
+    listStartPage.value = p;
+  }
+}
+async function reload() {
+  page.value = 1;
+  syncQuery();
+  loading.value = !list.value.length;
+  try {
+    await fetchPage(1, false);
+  } finally {
+    loading.value = false;
+  }
+}
+async function onPage(p) {
+  await fetchPage(p, false);
+  syncQuery();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+async function loadMore() {
+  if (loadingMore.value || list.value.length >= total.value) return;
+  loadingMore.value = true;
+  try {
+    await fetchPage(page.value + 1, true);
+    syncQuery();
+  } finally {
+    loadingMore.value = false;
+  }
+}
+function refreshAll() {
+  loadMeta();
+  loadStats();
+  reload();
+}
+
+watch(() => route.meta.library, (lib, old) => {
+  if (old === undefined || old === lib) return;
+  suppressHistoryBack = true;
+  if (detailVisible.value) detailVisible.value = false;
+  exitSelectMode();
+  filters.library = lib || '';
+  applyQueryToFilters({});
+  loadStats();
+  loading.value = true;
+  fetchPage(1, false).finally(() => { loading.value = false; });
+  syncQuery();
+  nextTick(() => { suppressHistoryBack = false; });
+});
+
+async function rescan() {
+  const res = await client.post('/materials/scan', { library: filters.library });
+  ElMessage.success(`扫描完成，命中 ${res.scanned} 个文件`);
+  refreshAll();
+}
+
+// ---------- 上传队列（进度 / 内联报错 / 查重跳过） ----------
+const fileInput = ref();
+const uploadQueue = ref([]);
+const uploadPanelOpen = ref(false);
+let uploadUid = 0;
+let uploading = false;
+const uploadingCount = computed(() => uploadQueue.value.filter((t) => t.status === 'wait' || t.status === 'uploading').length);
+const uploadDoneCount = computed(() => uploadQueue.value.filter((t) => t.status === 'done' || t.status === 'error' || t.status === 'skip').length);
+function stateText(t) {
+  return { wait: '等待', uploading: `${t.progress}%`, done: '完成', error: '失败', skip: '已跳过' }[t.status] || '';
+}
+function pickUpload() {
+  if (!filters.library) { ElMessage.warning('请先进入成片库或素材库视图再上传'); return; }
+  fileInput.value?.click();
+}
+function onUploadChange(e) {
+  const files = Array.from(e.target.files || []);
+  e.target.value = '';
+  enqueueUpload(files);
+}
+async function enqueueUpload(files, customLibrary) {
+  const library = customLibrary || filters.library;
+  if (!library) { ElMessage.warning('请先进入成片库或素材库视图再上传'); return; }
+  if (!files?.length) return;
+  for (const f of files) {
+    uploadQueue.value.push({ uid: ++uploadUid, name: f.name, size: f.size, progress: 0, status: 'wait', error: '' });
+  }
+  uploadPanelOpen.value = true;
+  if (uploading) return;
+  uploading = true;
+  try {
+    for (let i = 0; i < uploadQueue.value.length; i += 1) {
+      const t = uploadQueue.value[i];
+      if (t.status !== 'wait') continue;
+      t.status = 'uploading';
+      const file = files.find((f) => f.name === t.name && f.size === t.size);
+      if (!file) { t.status = 'error'; t.error = '文件已失效，请重新选择'; continue; }
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('library', library);
+      try {
+        await client.post('/materials/upload', fd, {
+          timeout: 0,
+          silent: true,
+          onUploadProgress: (ev) => {
+            if (ev.total) t.progress = Math.min(99, Math.round((ev.loaded / ev.total) * 100));
+          },
+        });
+        t.progress = 100;
+        t.status = 'done';
+      } catch (err) {
+        const msg = err?.message || '上传失败';
+        t.status = msg.includes('已跳过') ? 'skip' : 'error';
+        t.error = msg;
+      }
+    }
+  } finally {
+    uploading = false;
+  }
+  const ok = uploadQueue.value.filter((t) => t.status === 'done').length;
+  const skip = uploadQueue.value.filter((t) => t.status === 'skip').length;
+  const fail = uploadQueue.value.filter((t) => t.status === 'error').length;
+  const parts = [`成功 ${ok} 个`];
+  if (skip) parts.push(`跳过 ${skip} 个`);
+  if (fail) parts.push(`失败 ${fail} 个`);
+  const text = `上传结束：${parts.join('，')}`;
+  if (fail) ElMessage.warning(text); else ElMessage.success(text);
+  refreshAll();
+}
+function closeUploadPanel() {
+  if (uploadingCount.value > 0) return;
+  uploadPanelOpen.value = false;
+  uploadQueue.value = [];
+}
+
+// 整页拖拽上传
+const dragOver = ref(false);
+const dragCount = ref(0);
+let dragDepth = 0;
+function hasFiles(e) {
+  return Array.from(e.dataTransfer?.types || []).includes('Files');
+}
+function onDragEnter(e) {
+  if (!hasFiles(e)) return;
+  dragDepth += 1;
+  dragCount.value = e.dataTransfer?.items?.length || 0;
+  dragOver.value = true;
+}
+function onDragLeave() {
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (dragDepth === 0) dragOver.value = false;
+}
+function onDrop(e) {
+  dragDepth = 0;
+  dragOver.value = false;
+  const files = Array.from(e.dataTransfer?.files || []);
+  if (!files.length) return;
+  enqueueUpload(files);
+}
+
+// ---------- 详情 ----------
 const detailVisible = ref(false);
 const detail = ref(null);
 const detailVideo = ref(null);
 const detailMuted = ref(false);
 const saving = ref(false);
 const commentText = ref('');
-const fileInput = ref();
 const switching = ref(false);
 const currentId = ref(null);
+const savedSnapshot = ref('');
 
-// 详情内上一个/下一个：优先在当前页列表中切换，到页边界时自动翻页
+function snapshot(d) {
+  if (!d) return '';
+  return JSON.stringify([d.name, d.library, d.status, d.category, d.brand, d.author, d.note, d.tags || []]);
+}
+const dirty = computed(() => (detail.value ? snapshot(detail.value) !== savedSnapshot.value : false));
+
+// 详情内定位与上一个/下一个
 const detailIndex = computed(() => list.value.findIndex((i) => i.id === currentId.value));
-const hasPrev = computed(() => detailIndex.value > 0 || (detailIndex.value !== -1 && page.value > 1));
-const hasNext = computed(() =>
-  (detailIndex.value !== -1 && detailIndex.value < list.value.length - 1)
-  || page.value * pageSize < total.value
-);
+const detailTotal = computed(() => total.value || list.value.length);
+const detailPos = computed(() => (detailIndex.value === -1 ? 0 : (listStartPage.value - 1) * pageSize.value + detailIndex.value + 1));
+const hasPrev = computed(() => detailIndex.value > 0 || (detailIndex.value !== -1 && listStartPage.value > 1));
+const hasNext = computed(() => detailIndex.value !== -1 && (
+  detailIndex.value < list.value.length - 1
+  || (listStartPage.value - 1) * pageSize.value + list.value.length < total.value
+));
 
-async function loadMeta() {
-  meta.value = await client.get('/materials/meta/filters');
+let detailHistoryPushed = false;
+let closedByPop = false;
+let suppressHistoryBack = false;
+
+function pushDetailHistory() {
+  if (detailHistoryPushed) return;
+  try {
+    history.pushState({ ...history.state, lvDetail: true }, '');
+    detailHistoryPushed = true;
+  } catch { /* 忽略 */ }
 }
-
-async function loadList() {
-  const params = { page: page.value, pageSize, ...filters };
-  const res = await client.get('/materials', { params });
-  list.value = res.items;
-  total.value = res.total;
-}
-
-function reload() { page.value = 1; loadList(); }
-function onPage(p) { page.value = p; loadList(); }
-
-watch(() => route.meta.library, (lib) => {
-  filters.library = lib || '';
-  reload();
-});
-
-async function rescan() {
-  const res = await client.post('/materials/scan', { library: filters.library });
-  ElMessage.success(`扫描完成，命中 ${res.scanned} 个文件`);
-  reload();
-}
-
-// 上传入库：网页选文件，字节流复制到目标库目录，源文件保留在原处
-function pickUpload() {
-  const library = filters.library;
-  if (!library) {
-    ElMessage.warning('请先进入成片库或素材库视图再上传');
-    return;
-  }
-  fileInput.value?.click();
-}
-
-async function onUpload(e) {
-  const files = e.target.files;
-  if (!files?.length) return;
-  const library = filters.library;
-  if (!library) {
-    ElMessage.warning('请先进入成片库或素材库视图再上传');
-    e.target.value = '';
-    return;
-  }
-  for (const f of files) {
-    const fd = new FormData();
-    fd.append('file', f);
-    fd.append('library', library);
-    await client.post('/materials/upload', fd, { timeout: 300000 });
-  }
-  ElMessage.success('上传完成');
-  e.target.value = '';
-  reload();
+function onPopState() {
+  if (!detailVisible.value) return;
+  closedByPop = true;
+  detailHistoryPushed = false;
+  detailVisible.value = false;
 }
 
 async function openDetail(item) {
+  pushDetailHistory();
+  await loadDetail(item);
+}
+async function loadDetail(item) {
   currentId.value = item.id;
-  detail.value = await client.get(`/materials/${item.id}`);
+  const d = await client.get(`/materials/${item.id}`);
+  detail.value = d;
+  savedSnapshot.value = snapshot(d);
   detailMuted.value = false;
+  commentText.value = '';
   detailVisible.value = true;
-  // 弹窗已打开时切换上/下一个，@opened 不会再触发，需要在这里主动播放
   await nextTick();
   tryDetailPlay();
 }
+async function confirmDiscard() {
+  if (!dirty.value) return true;
+  try {
+    await ElMessageBox.confirm('当前素材有未保存的修改，继续操作后将丢失。', '未保存的修改', {
+      type: 'warning', confirmButtonText: '放弃修改', cancelButtonText: '留在当前',
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+function requestClose() { detailVisible.value = false; }
+async function handleBeforeClose(done) {
+  if (!(await confirmDiscard())) return;
+  done();
+}
+function onDetailClosed() {
+  detail.value = null;
+  currentId.value = null;
+  detailMuted.value = false;
+  const shouldGoBack = detailHistoryPushed && !closedByPop && !suppressHistoryBack;
+  detailHistoryPushed = false;
+  closedByPop = false;
+  suppressHistoryBack = false;
+  if (shouldGoBack) history.back();
+}
 
-async function switchDetail(delta) {
+async function switchDetail(delta, force = false) {
   if (switching.value || !detailVisible.value) return;
+  if (!force && !(await confirmDiscard())) return;
   const idx = detailIndex.value;
-  let target = null;
+  if (idx === -1) return;
   switching.value = true;
   try {
+    let target = null;
     if (delta < 0) {
       if (idx > 0) {
         target = list.value[idx - 1];
-      } else if (page.value > 1) {
-        page.value -= 1;
-        await loadList();
-        target = list.value[list.value.length - 1];
+      } else if (listStartPage.value > 1) {
+        const prevPage = listStartPage.value - 1;
+        const res = await client.get('/materials', { params: { ...buildParams(), page: prevPage, pageSize: pageSize.value } });
+        if (isMobile.value) {
+          list.value = [...res.items, ...list.value];
+          listStartPage.value = prevPage;
+        } else {
+          list.value = res.items;
+          page.value = prevPage;
+          listStartPage.value = prevPage;
+        }
+        syncQuery();
+        target = list.value[res.items.length - 1];
       }
+    } else if (idx < list.value.length - 1) {
+      target = list.value[idx + 1];
     } else {
-      if (idx >= 0 && idx < list.value.length - 1) {
-        target = list.value[idx + 1];
-      } else if (page.value * pageSize < total.value) {
-        page.value += 1;
-        await loadList();
-        target = list.value[0];
+      const endAbs = (listStartPage.value - 1) * pageSize.value + list.value.length;
+      if (endAbs < total.value) {
+        const nextPage = listStartPage.value + Math.ceil(list.value.length / pageSize.value);
+        const res = await client.get('/materials', { params: { ...buildParams(), page: nextPage, pageSize: pageSize.value } });
+        if (isMobile.value) {
+          const seen = new Set(list.value.map((i) => i.id));
+          list.value = [...list.value, ...res.items.filter((i) => !seen.has(i.id))];
+          page.value = nextPage;
+        } else {
+          list.value = res.items;
+          page.value = nextPage;
+          listStartPage.value = nextPage;
+        }
+        syncQuery();
+        target = list.value[detailIndex.value + 1] || null;
       }
     }
-    if (target) await openDetail(target);
+    if (target) await loadDetail(target);
   } finally {
     switching.value = false;
   }
 }
 
-// 电脑端键盘左右方向键也可切换（输入框内不拦截）
+async function jumpTo(edge) {
+  if (switching.value || !detailVisible.value) return;
+  if (!(await confirmDiscard())) return;
+  switching.value = true;
+  try {
+    const lastPage = Math.max(1, Math.ceil(total.value / pageSize.value));
+    if (edge === 'first') {
+      if (listStartPage.value === 1 && detailIndex.value === 0) return;
+      const res = await client.get('/materials', { params: { ...buildParams(), page: 1, pageSize: pageSize.value } });
+      list.value = res.items;
+      page.value = 1;
+      listStartPage.value = 1;
+      syncQuery();
+      if (list.value[0]) await loadDetail(list.value[0]);
+    } else {
+      if (detailIndex.value === list.value.length - 1 && (listStartPage.value - 1) * pageSize.value + list.value.length >= total.value) return;
+      const res = await client.get('/materials', { params: { ...buildParams(), page: lastPage, pageSize: pageSize.value } });
+      list.value = res.items;
+      page.value = lastPage;
+      listStartPage.value = lastPage;
+      syncQuery();
+      if (list.value.length) await loadDetail(list.value[list.value.length - 1]);
+    }
+  } finally {
+    switching.value = false;
+  }
+}
+
+// 键盘：←→ 切换，Home/End 首尾（输入框内不拦截）
 function onDetailKeydown(e) {
   if (!detailVisible.value) return;
   const tag = (e.target?.tagName || '').toLowerCase();
   if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable) return;
   if (e.key === 'ArrowLeft') switchDetail(-1);
   else if (e.key === 'ArrowRight') switchDetail(1);
+  else if (e.key === 'Home') { e.preventDefault(); jumpTo('first'); }
+  else if (e.key === 'End') { e.preventDefault(); jumpTo('last'); }
 }
-onMounted(() => window.addEventListener('keydown', onDetailKeydown));
-onBeforeUnmount(() => window.removeEventListener('keydown', onDetailKeydown));
 
-// 详情播放器：优先有声自动播放；被浏览器自动播放策略拦截时静音兜底，避免停在黑屏
+// 手机：在播放器区域左右滑动切换（底部 64px 控制条区域不触发）
+let touchStart = null;
+function onPlayerTouchStart(e) {
+  if (!isMobile.value || !e.touches?.length) return;
+  const t = e.touches[0];
+  touchStart = { x: t.clientX, y: t.clientY, bottomInset: e.currentTarget.clientHeight - (t.clientY - e.currentTarget.getBoundingClientRect().top) };
+}
+function onPlayerTouchEnd(e) {
+  if (!touchStart || !isMobile.value || !e.changedTouches?.length) return;
+  if (touchStart.bottomInset < 64) { touchStart = null; return; }
+  const t = e.changedTouches[0];
+  const dx = t.clientX - touchStart.x;
+  const dy = t.clientY - touchStart.y;
+  touchStart = null;
+  if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) switchDetail(dx < 0 ? 1 : -1);
+}
+
+// 播放：优先有声自动播放；被自动播放策略拦截时静音兜底，避免停在黑屏
 async function tryDetailPlay() {
   const v = detailVideo.value;
   if (!v) return;
@@ -407,35 +1117,46 @@ async function tryDetailPlay() {
     v.play().catch(() => {});
   }
 }
-
-// 用户在播放器里手动打开声音后收起静音提示
 function onDetailVolume() {
   const v = detailVideo.value;
   if (v && !v.muted) detailMuted.value = false;
 }
 
-async function saveDetail() {
+async function onSaveCmd(cmd) {
+  if (cmd === 'next') await saveDetail(true);
+}
+async function saveDetail(goNext = false) {
+  if (saving.value || !detail.value) return;
   saving.value = true;
+  const d = detail.value;
+  let savedId = d.id;
   try {
-    const d = detail.value;
-    await client.put(`/materials/${d.id}`, {
+    const res = await client.put(`/materials/${d.id}`, {
       name: d.name, category: d.category, brand: d.brand, status: d.status,
       author: d.author, note: d.note, tags: d.tags, library: d.library,
     });
-    ElMessage.success('已保存');
-    detail.value = await client.get(`/materials/${d.id}`);
-    loadList();
-  } finally { saving.value = false; }
+    ElMessage.success(res?.message || '已保存');
+    const fresh = await client.get(`/materials/${d.id}`);
+    detail.value = fresh;
+    savedSnapshot.value = snapshot(fresh);
+    loadMeta();
+    loadStats();
+    reload();
+  } finally {
+    saving.value = false;
+  }
+  if (goNext && detailVisible.value) await switchDetail(1, true);
 }
 
-async function downloadDetail() {
-  const res = await client.get(`/materials/stream/${detail.value.id}`, { responseType: 'blob' });
-  const url = URL.createObjectURL(res);
+function downloadDetail() {
+  const d = detail.value;
+  if (!d) return;
   const a = document.createElement('a');
-  a.href = url;
-  a.download = detail.value.name;
+  a.href = withToken(d.streamUrl);
+  a.download = d.name;
+  document.body.appendChild(a);
   a.click();
-  URL.revokeObjectURL(url);
+  a.remove();
 }
 
 // 复制素材本机完整路径，到剪映“导入”框粘贴即可选用
@@ -448,43 +1169,100 @@ async function copyPath() {
     ElMessage.warning('自动复制失败，路径：' + res.path);
   }
 }
-
-// 在资源管理器中定位文件（仅后端所在电脑有效）
 async function openFolder() {
-  await client.post(`/materials/${detail.value.id}/open-folder`);
-  ElMessage.success('已打开所在文件夹');
+  const res = await client.post(`/materials/${detail.value.id}/open-folder`);
+  ElMessage.success(res?.message || '已在服务器上打开所在文件夹');
 }
-
 function onMore(command) {
   if (command === 'copy') copyPath();
   else if (command === 'folder') openFolder();
   else if (command === 'delete') deleteDetail();
 }
-
 async function deleteDetail() {
   const d = detail.value;
   try {
     await ElMessageBox.confirm(
-      '删除后将同时移除该素材记录和磁盘文件，此操作不可恢复。确认删除？',
-      '删除确认',
-      { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消', confirmButtonClass: 'el-button--danger' }
+      '删除后将移入回收站，保留 7 天，期间可随时还原。确认删除？',
+      '移入回收站',
+      { type: 'warning', confirmButtonText: '移入回收站', cancelButtonText: '取消', confirmButtonClass: 'el-button--danger' }
     );
-  } catch {
-    return; // 用户取消
-  }
-  await client.delete(`/materials/${d.id}`);
-  ElMessage.success('已删除');
+  } catch { return; }
+  const res = await client.delete(`/materials/${d.id}`);
+  ElMessage.success(res?.message || '已移入回收站');
+  savedSnapshot.value = snapshot(detail.value);
   detailVisible.value = false;
-  detail.value = null;
-  loadList();
+  refreshAll();
 }
 
+function seekTo(sec) {
+  const v = detailVideo.value;
+  if (!v) return;
+  v.currentTime = sec;
+  v.play().catch(() => {});
+  v.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
 async function addComment() {
   const text = commentText.value.trim();
-  if (!text) return;
-  await client.post(`/materials/${detail.value.id}/comments`, { content: text, timeOffset: 0 });
+  if (!text || !detail.value) return;
+  const timeOffset = detail.value.type === 'video' ? Math.round(detailVideo.value?.currentTime || 0) : 0;
+  await client.post(`/materials/${detail.value.id}/comments`, { content: text, timeOffset });
   commentText.value = '';
-  detail.value = await client.get(`/materials/${detail.value.id}`);
+  const fresh = await client.get(`/materials/${detail.value.id}`);
+  if (detail.value) detail.value.comments = fresh.comments;
+  ElMessage.success(timeOffset ? `已添加批注（${fmtDuration(timeOffset)}）` : '已添加批注');
+}
+
+// 收藏 / 卡片右键快捷改状态
+async function toggleFavorite(item) {
+  const res = await client.post(`/materials/${item.id}/favorite`);
+  item.favorite = res.favorite;
+  ElMessage.success(res.message);
+  if (detail.value && detail.value.id === item.id) detail.value.favorite = res.favorite;
+  loadStats();
+}
+async function onCardStatus({ item, status }) {
+  await client.put(`/materials/${item.id}`, { status });
+  item.status = status;
+  ElMessage.success('状态已更新');
+  if (detail.value && detail.value.id === item.id) {
+    const before = snapshot(detail.value);
+    detail.value.status = status;
+    if (before === savedSnapshot.value) savedSnapshot.value = snapshot(detail.value);
+  }
+  loadStats();
+  if (filters.status.length) reload();
+}
+
+// ---------- 回收站 ----------
+const trashVisible = ref(false);
+const trashLoading = ref(false);
+const trashItems = ref([]);
+async function openTrash() {
+  trashVisible.value = true;
+  trashLoading.value = true;
+  try {
+    const res = await client.get('/materials/trash');
+    trashItems.value = res.items || [];
+  } finally {
+    trashLoading.value = false;
+  }
+}
+async function restoreTrash(t) {
+  await client.post(`/materials/trash/${t.id}/restore`);
+  ElMessage.success('已还原');
+  openTrash();
+  refreshAll();
+}
+async function purgeTrash(t) {
+  try {
+    await ElMessageBox.confirm(`彻底删除「${t.name}」后将无法恢复，同时会删除磁盘文件。`, '彻底删除', {
+      type: 'warning', confirmButtonText: '彻底删除', cancelButtonText: '取消', confirmButtonClass: 'el-button--danger',
+    });
+  } catch { return; }
+  await client.delete(`/materials/trash/${t.id}`);
+  ElMessage.success('已彻底删除');
+  openTrash();
+  refreshAll();
 }
 
 function withToken(url) {
@@ -492,41 +1270,156 @@ function withToken(url) {
   const t = localStorage.getItem('token') || '';
   return `${url}${url.includes('?') ? '&' : '?'}token=${encodeURIComponent(t)}`;
 }
-
 function typeLabel(t) { return ({ video: '视频', image: '图片', audio: '音频', doc: '文档' }[t] || t); }
-function fmtTime(sec) {
-  if (!sec) return '';
-  const m = Math.floor(sec / 60); const s = Math.floor(sec % 60);
-  return `${m}:${String(s).padStart(2, '0')}`;
-}
 
-onMounted(() => { loadMeta(); loadList(); });
+onMounted(() => {
+  applyQueryToFilters(parseHashQuery());
+  window.addEventListener('popstate', onPopState);
+  window.addEventListener('keydown', onDetailKeydown);
+  loadMeta();
+  loadStats();
+  loading.value = true;
+  fetchPage(page.value || 1, false).finally(() => { loading.value = false; });
+});
+onBeforeUnmount(() => {
+  window.removeEventListener('popstate', onPopState);
+  window.removeEventListener('keydown', onDetailKeydown);
+});
 </script>
 
 <style scoped>
-.library { padding: 24px 32px; }
-.filter-bar { display: flex; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 22px; }
+.library { padding: 22px 32px 110px; }
+
+/* 标题区 */
+.lib-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.lib-title { font-size: 22px; font-weight: 700; letter-spacing: -0.01em; color: var(--app-text); }
+.lib-count { font-size: 13px; font-weight: 500; color: var(--app-text-3); margin-left: 6px; }
+.head-actions { display: flex; align-items: center; gap: 4px; }
+.head-btn { color: var(--app-text-2); padding: 6px 10px; height: 32px; border-radius: 10px; }
+.head-btn:hover { background: var(--app-fill); color: var(--app-text); }
+.view-toggle { display: inline-flex; background: var(--app-fill); border-radius: 10px; padding: 3px; margin-left: 6px; }
+.view-toggle button {
+  width: 30px; height: 26px; border: 0; border-radius: 8px; background: transparent; color: var(--app-text-2);
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transition: background 0.18s, color 0.18s, box-shadow 0.18s;
+}
+.view-toggle button.on { background: var(--app-card); color: #0071e3; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12); }
+
+/* 统计概览条 */
+.stats-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+.stat-chip {
+  display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 13px;
+  border-radius: 999px; border: 1px solid var(--app-sep); background: var(--app-card);
+  color: var(--app-text-2); font-size: 13px; cursor: pointer;
+  transition: background 0.18s, color 0.18s, border-color 0.18s, transform 0.12s, box-shadow 0.18s;
+}
+.stat-chip:hover { border-color: transparent; background: var(--app-fill); color: var(--app-text); }
+.stat-chip:active { transform: scale(0.96); }
+.stat-dot { width: 8px; height: 8px; border-radius: 999px; background: var(--tone, #8e8e93); }
+.stat-chip.tone-hot .stat-dot { background: linear-gradient(135deg, #ffd60a, #ff9f0a); }
+.stat-num { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--app-text); }
+.stat-chip.active { background: #0071e3; border-color: #0071e3; color: #fff; box-shadow: 0 6px 16px rgba(0, 113, 227, 0.28); }
+.stat-chip.active .stat-num { color: #fff; }
+.stat-chip.active .stat-dot { background: rgba(255, 255, 255, 0.92); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.06); }
+.stat-chip.active:hover { background: #0077ed; color: #fff; }
+
+/* 筛选栏 */
+.filter-bar { display: flex; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 12px; }
 .filter-bar .left, .filter-bar .right { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .w-140 { width: 140px; }
-.w-150 { width: 150px; }
 .w-160 { width: 160px; }
-.w-220 { width: 220px; }
+.w-170 { width: 180px; }
+.w-240 { width: 250px; }
 .w-full { width: 100%; }
 
 /* 类型分段控件 */
-.type-group { background: rgba(118, 118, 128, 0.04); padding: 3px; border-radius: 12px; }
+.type-group { background: var(--app-fill); padding: 3px; border-radius: 12px; }
 .type-group :deep(.el-radio-button__inner) {
   border: 1px solid transparent; background: transparent; box-shadow: none;
-  border-radius: 9px; color: #6e6e73; font-size: 13px; padding: 7px 14px;
+  border-radius: 9px; color: var(--app-text-2); font-size: 13px; padding: 7px 14px;
 }
 .type-group :deep(.el-radio-button__original-radio:checked + .el-radio-button__inner) {
-  background: #fff; color: #0071e3; font-weight: 500; border-color: transparent; box-shadow: none;
+  background: var(--app-card); color: #0071e3; font-weight: 500; border-color: transparent;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
 }
 
-.grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 20px; }
-.empty { padding: 60px 0; }
-.pager { display: flex; justify-content: center; margin-top: 22px; }
+/* 筛选 chips */
+.chips-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+.fchip {
+  display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 6px 0 11px;
+  border-radius: 999px; background: rgba(0, 113, 227, 0.1); color: #0071e3; font-size: 12px; font-weight: 500;
+}
+.fchip button {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 18px; height: 18px; padding: 0; border: 0; border-radius: 999px;
+  background: transparent; color: inherit; cursor: pointer; opacity: 0.75;
+}
+.fchip button:hover { background: rgba(0, 113, 227, 0.18); opacity: 1; }
+.fchip button .el-icon { font-size: 12px; }
+.fchip-clear { border: 0; background: transparent; color: var(--app-text-3); font-size: 12px; cursor: pointer; padding: 4px 6px; border-radius: 8px; }
+.fchip-clear:hover { color: #0071e3; background: var(--app-fill); }
 
+/* 网格 */
+.grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 20px; }
+.grid :deep(.el-dropdown) { display: block; width: 100%; }
+.empty-box { padding: 50px 0; }
+
+/* 骨架屏 */
+.sk-card { border-radius: 18px; background: var(--app-card); border: 1px solid var(--app-card-border); overflow: hidden; padding-bottom: 14px; }
+.sk-cover { aspect-ratio: 9 / 16; border-radius: 0; }
+.sk-line { height: 12px; margin: 12px 14px 0; }
+.sk-line.short { width: 55%; margin-top: 8px; }
+
+/* 列表视图 */
+.list-view { background: var(--app-card); border: 1px solid var(--app-card-border); border-radius: 18px; box-shadow: var(--app-shadow); overflow: hidden; }
+.lv-head, .lv-row {
+  display: grid; grid-template-columns: 36px minmax(220px, 2.2fr) 132px 100px 100px 84px 42px;
+  align-items: center; gap: 10px; padding: 0 16px;
+}
+.lv-head { height: 40px; font-size: 12px; font-weight: 600; color: var(--app-text-3); background: var(--app-fill); border-bottom: 1px solid var(--app-sep); }
+.lv-row { min-height: 66px; border-bottom: 1px solid var(--app-sep); cursor: pointer; transition: background 0.15s; }
+.lv-row:last-child { border-bottom: 0; }
+.lv-row:hover { background: var(--app-fill); }
+.lv-row.selected { background: rgba(0, 113, 227, 0.08); }
+.lv-row .c-name { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.lv-thumb { position: relative; flex: 0 0 auto; width: 44px; height: 60px; border-radius: 8px; overflow: hidden; background: var(--app-fill); display: flex; align-items: center; justify-content: center; color: var(--app-text-3); }
+.lv-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.lv-dur { position: absolute; right: 2px; bottom: 2px; font-size: 10px; color: #fff; background: rgba(0, 0, 0, 0.55); padding: 0 4px; border-radius: 4px; line-height: 1.4; }
+.lv-text { min-width: 0; }
+.lv-title { font-size: 13.5px; font-weight: 500; color: var(--app-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lv-sub { font-size: 12px; color: var(--app-text-3); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lv-status { display: inline-block; max-width: 100%; padding: 2px 8px; border-radius: 8px; font-size: 11px; color: #fff; background: var(--tone, #636366); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+.lv-status.tone-hot { background: linear-gradient(135deg, #ffd60a, #ff9f0a); color: #3a2a00; }
+.lv-row .c-cat, .lv-row .c-brand, .lv-row .c-size { font-size: 12.5px; color: var(--app-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row-star { width: 30px; height: 30px; border: 0; border-radius: 999px; background: transparent; color: var(--app-text-3); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.row-star:hover { background: var(--app-fill); color: #ff9f0a; }
+.row-star.on { color: #ff9f0a; }
+
+.pager { display: flex; justify-content: center; margin-top: 22px; }
+.load-more { display: flex; justify-content: center; margin-top: 18px; }
+.load-more :deep(.el-button) { height: 40px; padding: 0 22px; }
+
+/* 批量操作条 */
+.batch-bar {
+  position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); z-index: 900;
+  display: flex; align-items: center; gap: 6px; padding: 8px 10px 8px 16px; max-width: calc(100vw - 24px);
+  background: var(--app-surface); border: 1px solid var(--app-card-border); border-radius: 999px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.2); backdrop-filter: blur(24px) saturate(1.6); -webkit-backdrop-filter: blur(24px) saturate(1.6);
+  overflow-x: auto; scrollbar-width: none;
+}
+.batch-bar::-webkit-scrollbar { display: none; }
+.bb-count { font-size: 13px; font-weight: 600; color: var(--app-text); white-space: nowrap; padding-right: 6px; }
+.bb-btn {
+  display: inline-flex; align-items: center; gap: 2px; height: 32px; padding: 0 12px; border: 0; border-radius: 999px;
+  background: transparent; color: var(--app-text); font-size: 13px; cursor: pointer; white-space: nowrap; transition: background 0.15s, color 0.15s;
+}
+.bb-btn:hover { background: var(--app-fill-2); color: #0071e3; }
+.bb-btn.danger { color: #ff3b30; }
+.bb-btn.danger:hover { background: rgba(255, 59, 48, 0.12); color: #ff3b30; }
+.bb-btn .el-icon { font-size: 12px; }
+.batch-enter-active, .batch-leave-active { transition: opacity 0.2s ease, transform 0.2s ease; }
+.batch-enter-from, .batch-leave-to { opacity: 0; transform: translate(-50%, 16px); }
+
+/* 详情弹窗 */
 .detail { display: flex; gap: 22px; align-items: flex-start; }
 .media-col { display: inline-flex; flex-direction: column; gap: 10px; flex: 0 0 auto; max-width: 100%; }
 .player { position: relative; flex: 0 0 auto; height: min(620px, 82vh); aspect-ratio: 9 / 16; background: #000; border-radius: 18px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
@@ -537,34 +1430,95 @@ onMounted(() => { loadMeta(); loadList(); });
 .m-close { display: none; }
 
 /* 上一个/下一个放在视频下方，避免遮挡画面 */
-.detail-nav { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; }
+.detail-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; }
+.nav-pos { font-size: 12.5px; color: var(--app-text-3); font-variant-numeric: tabular-nums; white-space: nowrap; padding: 0 2px; }
 .nav-btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  height: 38px; padding: 0 16px; border-radius: 999px;
-  border: 1px solid rgba(0, 0, 0, 0.08); background: #f5f5f7; color: #1d1d1f;
+  height: 38px; padding: 0 15px; border-radius: 999px;
+  border: 1px solid var(--app-sep); background: var(--app-fill); color: var(--app-text);
   font-size: 13px; line-height: 1; cursor: pointer; white-space: nowrap;
   transition: background 0.18s ease, color 0.18s ease, transform 0.12s ease, opacity 0.18s ease;
 }
+.nav-btn.edge { padding: 0 11px; }
 .nav-btn .el-icon { font-size: 16px; }
-.nav-btn:hover:not(:disabled) { background: #e9e9ed; color: #0071e3; }
+.nav-btn:hover:not(:disabled) { background: var(--app-fill-2); color: #0071e3; }
 .nav-btn:active:not(:disabled) { transform: scale(0.96); }
 .nav-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+
 .info { flex: 1; min-width: 250px; overflow: auto; font-size: 13px; }
 .info :deep(.el-descriptions__label), .info :deep(.el-descriptions__content),
 .info :deep(.el-form-item__label) { font-size: 13px; }
 .meta-form { margin-top: 10px; }
-.actions { display: flex; gap: 10px; margin: 12px 0; justify-content: center; }
-.comments { margin-top: 12px; border-top: 1px solid rgba(0, 0, 0, 0.08); padding-top: 10px; }
-.cm-title { font-size: 14px; margin-bottom: 8px; }
-.cm-item { padding: 6px 0; border-bottom: 1px dashed rgba(0, 0, 0, 0.08); }
-.cm-author { font-weight: 600; font-size: 13px; }
-.cm-time { color: #86868b; font-size: 12px; margin-left: 8px; }
-.cm-content { font-size: 13px; margin-top: 2px; }
+.actions-wrap { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
+.actions { display: flex; gap: 10px; justify-content: center; align-items: center; flex-wrap: wrap; }
+.dirty-tip { display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: 12px; color: #ff9500; }
+.dirty-dot { width: 6px; height: 6px; border-radius: 999px; background: #ff9500; }
+.comments { margin-top: 12px; border-top: 1px solid var(--app-sep); padding-top: 10px; }
+.cm-title { font-size: 14px; font-weight: 600; margin-bottom: 8px; color: var(--app-text); }
+.cm-item { padding: 6px 0; border-bottom: 1px dashed var(--app-sep); }
+.cm-author { font-weight: 600; font-size: 13px; color: var(--app-text); }
+.cm-time {
+  margin-left: 8px; padding: 1px 8px; border: 0; border-radius: 999px;
+  background: rgba(0, 113, 227, 0.1); color: #0071e3; font-size: 12px; cursor: pointer; vertical-align: middle;
+  font-variant-numeric: tabular-nums;
+}
+.cm-time:hover { background: rgba(0, 113, 227, 0.2); }
+.cm-content { font-size: 13px; margin-top: 3px; color: var(--app-text); }
 .cm-add { display: flex; gap: 8px; margin-top: 10px; }
 
-@media (max-width: 1200px) { .grid { grid-template-columns: repeat(4, 1fr); } }
-@media (max-width: 900px) { .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (max-width: 640px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* 回收站 */
+.trash-tip { font-size: 12.5px; color: var(--app-text-3); margin-bottom: 12px; line-height: 1.5; }
+.trash-empty { padding: 30px 0; text-align: center; color: var(--app-text-3); font-size: 13px; }
+.trash-list { display: flex; flex-direction: column; gap: 8px; }
+.trash-item { display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: 14px; background: var(--app-fill); }
+.trash-thumb { flex: 0 0 auto; width: 44px; height: 58px; border-radius: 8px; overflow: hidden; background: var(--app-fill-2); color: var(--app-text-3); display: flex; align-items: center; justify-content: center; }
+.trash-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.trash-info { flex: 1; min-width: 0; }
+.trash-name { font-size: 13.5px; font-weight: 500; color: var(--app-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trash-sub { font-size: 12px; color: var(--app-text-3); margin-top: 4px; line-height: 1.45; }
+.trash-sub b { color: #ff9500; font-weight: 600; }
+.trash-ops { display: flex; flex-direction: column; gap: 6px; flex: 0 0 auto; }
+.trash-ops .el-button { margin-left: 0; width: 84px; }
+.danger-btn { color: #ff3b30; }
+.danger-btn:hover { color: #ff3b30; border-color: rgba(255, 59, 48, 0.5); background: rgba(255, 59, 48, 0.08); }
+
+/* 上传队列面板 */
+.upload-panel {
+  position: fixed; right: 22px; bottom: 22px; z-index: 950; width: 330px; max-width: calc(100vw - 24px);
+  background: var(--app-surface); border: 1px solid var(--app-card-border); border-radius: 18px;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.22); backdrop-filter: blur(24px) saturate(1.6); -webkit-backdrop-filter: blur(24px) saturate(1.6);
+  overflow: hidden;
+}
+.up-head { display: flex; align-items: center; justify-content: space-between; padding: 11px 14px; font-size: 13px; font-weight: 600; color: var(--app-text); border-bottom: 1px solid var(--app-sep); }
+.up-close { width: 26px; height: 26px; border: 0; border-radius: 999px; background: var(--app-fill); color: var(--app-text-2); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.up-close:disabled { opacity: 0.4; cursor: not-allowed; }
+.up-list { max-height: 260px; overflow-y: auto; padding: 8px 14px 12px; display: flex; flex-direction: column; gap: 10px; }
+.up-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 5px; }
+.up-name { font-size: 12.5px; color: var(--app-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.up-state { flex: 0 0 auto; font-size: 11.5px; color: var(--app-text-3); font-variant-numeric: tabular-nums; }
+.up-state.done { color: #34c759; }
+.up-state.error { color: #ff3b30; }
+.up-state.skip { color: #ff9500; }
+.up-err { font-size: 11.5px; color: #ff3b30; margin-top: 4px; line-height: 1.4; word-break: break-all; }
+
+/* 拖拽上传遮罩 */
+.drop-mask {
+  position: fixed; inset: 0; z-index: 1600; display: flex; align-items: center; justify-content: center;
+  background: var(--app-overlay); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); pointer-events: none;
+}
+.drop-inner {
+  display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 40px 56px;
+  border-radius: 26px; border: 2px dashed rgba(0, 113, 227, 0.7); background: var(--app-card); color: #0071e3;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.35);
+}
+.drop-title { font-size: 17px; font-weight: 600; color: var(--app-text); }
+.drop-sub { font-size: 13px; color: var(--app-text-2); }
+.fade-enter-active, .fade-leave-active { transition: opacity 0.18s ease; }
+.fade-enter-from, .fade-leave-to { opacity: 0; }
+
+@media (max-width: 1200px) { .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 900px) { .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; } }
+@media (max-width: 640px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } }
 
 /* 手机端筛选按钮与底部筛选面板（桌面隐藏按钮） */
 .m-filter-btn { display: none; }
@@ -581,16 +1535,16 @@ onMounted(() => { loadMeta(); loadList(); });
 .sheet-panel {
   width: 100%; max-width: 520px; max-height: 82dvh;
   overflow-y: auto; overscroll-behavior: contain;
-  background: #fff; border-radius: 22px 22px 0 0;
+  background: var(--app-card); border-radius: 22px 22px 0 0;
   padding: 8px 16px calc(16px + env(safe-area-inset-bottom));
   box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.18);
 }
-.sheet-grip { width: 36px; height: 5px; border-radius: 999px; background: rgba(0, 0, 0, 0.14); margin: 2px auto 10px; }
-.sheet-title { font-size: 16px; font-weight: 600; color: #1d1d1f; margin-bottom: 12px; text-align: center; }
+.sheet-grip { width: 36px; height: 5px; border-radius: 999px; background: var(--app-fill-2); margin: 2px auto 10px; }
+.sheet-title { font-size: 16px; font-weight: 600; color: var(--app-text); margin-bottom: 12px; text-align: center; }
 .sheet-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
 .sheet-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .sheet-field.span2 { grid-column: 1 / -1; }
-.sheet-field label { font-size: 12px; color: #86868b; padding-left: 4px; }
+.sheet-field label { font-size: 12px; color: var(--app-text-3); padding-left: 4px; }
 .sheet-actions { display: flex; gap: 10px; margin-top: 16px; }
 .sheet-actions .el-button { flex: 1; margin-left: 0; height: 40px; }
 .sheet-enter-active, .sheet-leave-active { transition: opacity 0.22s ease; }
@@ -600,10 +1554,19 @@ onMounted(() => { loadMeta(); loadList(); });
 
 /* 手机显示（宽度 ≤ 768px） */
 @media (max-width: 768px) {
-  .library { padding: 12px 12px 24px; }
+  .library { padding: 12px 12px 96px; }
+
+  .lib-head { margin-bottom: 10px; }
+  .lib-title { font-size: 19px; }
+  .head-btn { padding: 6px 8px; }
+
+  /* 统计条横向滚动 */
+  .stats-bar { flex-wrap: nowrap; overflow-x: auto; margin: 0 -12px 10px; padding: 2px 12px 4px; scrollbar-width: none; }
+  .stats-bar::-webkit-scrollbar { display: none; }
+  .stat-chip { flex: 0 0 auto; height: 32px; padding: 0 11px; font-size: 12.5px; }
 
   /* 筛选栏：只保留类型分段 + 搜索 + 筛选入口，其余下拉收进底部面板 */
-  .filter-bar { flex-direction: column; align-items: stretch; gap: 8px; margin-bottom: 12px; }
+  .filter-bar { flex-direction: column; align-items: stretch; gap: 8px; margin-bottom: 10px; }
   .filter-bar .left { display: block; width: 100%; }
   .filter-bar .left .el-select { display: none; }
   .filter-bar .left .type-group { display: flex; width: 100%; }
@@ -611,23 +1574,34 @@ onMounted(() => { loadMeta(); loadList(); });
   .filter-bar .left .type-group :deep(.el-radio-button__inner) { width: 100%; padding: 7px 0; }
 
   .filter-bar .right { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  .filter-bar .right .w-220 { width: 100%; min-width: 0; }
-  .filter-bar .right .w-220 :deep(.el-input__wrapper) { padding: 1px 8px; }
-  .filter-bar .right .w-220 :deep(.el-input__inner) { font-size: 13px; }
+  .filter-bar .right .w-240 { width: 100%; min-width: 0; grid-column: 1 / -1; }
+  .filter-bar .right .w-240 :deep(.el-input__wrapper) { padding: 1px 8px; }
+  .filter-bar .right .w-240 :deep(.el-input__inner) { font-size: 13px; }
   .filter-bar .right .m-filter-btn { display: inline-flex; margin-left: 0; }
   .filter-bar .right .act-btn { width: 100%; margin-left: 0; }
+  .filter-bar .right .act-btn:last-of-type { grid-column: 1 / -1; height: 40px; }
+
+  .chips-row { flex-wrap: nowrap; overflow-x: auto; margin: 0 -12px 10px; padding: 0 12px; scrollbar-width: none; }
+  .chips-row::-webkit-scrollbar { display: none; }
+  .fchip { flex: 0 0 auto; }
+  .fchip-clear { flex: 0 0 auto; }
 
   .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-  .empty { padding: 40px 0; }
+  .empty-box { padding: 36px 0; }
   .pager { margin-top: 16px; }
 
-  /* 详情弹窗全屏：视频在上居中放大，切换按钮在视频下方，信息与表单再往下 */
+  /* 批量条在底部 Tab 栏上方 */
+  .batch-bar { bottom: calc(64px + env(safe-area-inset-bottom) + 10px); padding: 6px 8px 6px 14px; gap: 2px; }
+  .bb-btn { padding: 0 10px; }
+
+  /* 详情弹窗全屏：视频在上居中放大，切换按钮在视频下方，信息与表单再往下，操作区吸底 */
   .detail { flex-direction: column; align-items: stretch; gap: 12px; }
   .media-col { width: 100%; gap: 8px; }
   .player { align-self: center; height: min(66dvh, 680px); max-width: 100%; border-radius: 16px; }
   .player-video, .player-img { border-radius: 16px; }
-  .detail-nav { gap: 8px; }
-  .nav-btn { flex: 1; height: 44px; padding: 0 12px; font-size: 14px; }
+  .detail-nav { gap: 6px; }
+  .nav-btn { flex: 1; height: 44px; padding: 0 10px; font-size: 14px; }
+  .nav-btn.edge { flex: 0 0 44px; padding: 0; }
   .nav-btn .el-icon { font-size: 18px; }
   .m-close {
     display: flex; align-items: center; justify-content: center;
@@ -640,10 +1614,27 @@ onMounted(() => { loadMeta(); loadList(); });
   .m-close .el-icon { font-size: 21px; }
   .m-close:active { transform: scale(0.92); }
   .muted-tip { white-space: normal; text-align: center; max-width: calc(100% - 64px); line-height: 1.35; }
-  .info { min-width: 0; width: 100%; overflow: visible; }
-  .actions { justify-content: stretch; gap: 8px; }
-  .actions .el-button { flex: 1; margin-left: 0; }
-  .actions .el-dropdown { flex: 1; }
-  .actions .el-dropdown .el-button { width: 100%; }
+  .info { min-width: 0; width: 100%; overflow: visible; padding-bottom: 8px; }
+
+  /* 详情操作区吸底（毛玻璃） */
+  .actions-wrap {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+    margin: 0; padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+    background: var(--app-surface); border-top: 1px solid var(--app-sep);
+    backdrop-filter: blur(22px) saturate(1.6); -webkit-backdrop-filter: blur(22px) saturate(1.6);
+    flex-direction: column-reverse;
+  }
+  .actions { justify-content: stretch; gap: 8px; flex-wrap: nowrap; }
+  .actions .el-button { margin-left: 0; }
+  .actions > .el-dropdown { flex: 1; min-width: 0; }
+  .actions > .el-dropdown .el-button { width: 100%; }
+  .actions > .el-dropdown:first-child { flex: 1.4; }
+  .actions > .el-button { flex: 0.8; padding-left: 8px; padding-right: 8px; }
+  .actions > .el-dropdown:not(:first-child) { flex: 0.8; }
+
+  .upload-panel { right: 12px; left: 12px; bottom: calc(64px + env(safe-area-inset-bottom) + 10px); width: auto; max-width: none; }
+  .trash-item { flex-wrap: wrap; }
+  .trash-info { flex-basis: calc(100% - 60px); }
+  .trash-ops { flex-direction: row; width: 100%; justify-content: flex-end; }
 }
 </style>

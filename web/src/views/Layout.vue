@@ -2,7 +2,21 @@
   <div class="layout">
     <header class="topbar">
       <div class="left">
-        <span class="logo">素材库</span>
+        <router-link to="/materials" class="brand">
+          <span class="logo-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32" width="26" height="26">
+              <defs>
+                <linearGradient id="lvLogoGrad" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0" stop-color="#0a84ff" />
+                  <stop offset="1" stop-color="#00c7be" />
+                </linearGradient>
+              </defs>
+              <rect x="1" y="1" width="30" height="30" rx="8.5" fill="url(#lvLogoGrad)" />
+              <path d="M13 9.6 L23 16 L13 22.4 Z" fill="#fff" />
+            </svg>
+          </span>
+          <span class="logo">片库</span>
+        </router-link>
         <nav class="nav">
           <router-link to="/finals" class="nav-link" :class="{ active: route.path === '/finals' }">成片库</router-link>
           <router-link to="/materials" class="nav-link" :class="{ active: route.path === '/materials' }">素材库</router-link>
@@ -12,7 +26,7 @@
       <div class="right">
         <el-dropdown @command="onCommand">
           <span class="user">
-            <el-avatar :size="28">{{ (user.displayName || user.username || 'U').slice(0, 1) }}</el-avatar>
+            <el-avatar :size="28" class="user-avatar" :style="{ background: avatarBg }">{{ (user.displayName || user.username || 'U').slice(0, 1).toUpperCase() }}</el-avatar>
             <span class="uname">{{ user.displayName || user.username }}</span>
             <el-icon><ArrowDown /></el-icon>
           </span>
@@ -35,9 +49,22 @@
     >
       未检测到完整的 FFmpeg 工具链，视频封面、时长与分辨率暂不可用；图片素材可正常查看。
     </el-alert>
-    <main class="content">
+    <main class="content" :class="{ 'has-tabbar': isMobile }">
       <router-view />
     </main>
+
+    <!-- 手机底部 Tab 栏 -->
+    <nav v-if="isMobile" class="tabbar">
+      <router-link to="/finals" class="tab-item" :class="{ active: route.path === '/finals' }">
+        <el-icon><Film /></el-icon><span>成片库</span>
+      </router-link>
+      <router-link to="/materials" class="tab-item" :class="{ active: route.path === '/materials' }">
+        <el-icon><FolderOpened /></el-icon><span>素材库</span>
+      </router-link>
+      <router-link v-if="user.role === 'admin'" to="/accounts" class="tab-item" :class="{ active: route.path === '/accounts' }">
+        <el-icon><User /></el-icon><span>账号管理</span>
+      </router-link>
+    </nav>
 
     <el-dialog v-model="pwdDialog" title="修改密码" :width="isMobile ? '92vw' : '380px'">
       <el-form :model="pwdForm" :label-width="isMobile ? 'auto' : '80px'" :label-position="isMobile ? 'top' : 'right'">
@@ -88,6 +115,17 @@ const route = useRoute();
 const router = useRouter();
 const isMobile = useIsMobile();
 const user = computed(() => JSON.parse(localStorage.getItem('user') || '{}'));
+
+// 头像底色：按用户 id 取一组苹果风渐变色
+const AVATAR_GRADS = [
+  'linear-gradient(135deg, #0a84ff, #5e5ce6)',
+  'linear-gradient(135deg, #ff9f0a, #ff375f)',
+  'linear-gradient(135deg, #30d158, #00c7be)',
+  'linear-gradient(135deg, #bf5af2, #ff375f)',
+  'linear-gradient(135deg, #64d2ff, #0a84ff)',
+  'linear-gradient(135deg, #ffd60a, #ff9f0a)',
+];
+const avatarBg = computed(() => AVATAR_GRADS[(Number(user.value.id) || 0) % AVATAR_GRADS.length]);
 
 const pwdDialog = ref(false);
 const pwdLoading = ref(false);
@@ -165,45 +203,73 @@ async function changePassword() {
 </script>
 
 <style scoped>
-.layout { height: 100%; display: flex; flex-direction: column; }
+.layout { height: 100%; display: flex; flex-direction: column; background: var(--app-bg); }
 .topbar {
-  height: 56px;
-  background: rgba(251, 251, 253, 0.72);
+  height: 56px; flex-shrink: 0;
+  background: var(--app-topbar);
   backdrop-filter: saturate(180%) blur(20px);
   -webkit-backdrop-filter: saturate(180%) blur(20px);
-  border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+  border-bottom: 1px solid var(--app-sep);
   display: flex; align-items: center; justify-content: space-between; padding: 0 32px;
+  position: relative; z-index: 10;
 }
-.left { display: flex; align-items: center; gap: 26px; }
-.logo { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; color: #1d1d1f; white-space: nowrap; flex-shrink: 0; }
-.nav { display: flex; align-items: center; gap: 4px; }
+.left { display: flex; align-items: center; gap: 22px; min-width: 0; }
+.brand { display: flex; align-items: center; gap: 8px; text-decoration: none; flex-shrink: 0; }
+.logo-mark { display: inline-flex; width: 26px; height: 26px; border-radius: 8px; box-shadow: 0 2px 6px rgba(0, 113, 227, 0.3); }
+.logo { font-size: 17px; font-weight: 700; letter-spacing: -0.01em; color: var(--app-text); white-space: nowrap; }
+.nav { display: flex; align-items: center; gap: 4px; background: var(--app-nav-bg); padding: 4px; border-radius: 999px; }
 .nav-link {
   display: flex; align-items: center; justify-content: center;
-  height: 40px; padding: 0 18px; border-radius: 999px;
-  color: #6e6e73; font-size: 14px; text-decoration: none;
+  height: 34px; padding: 0 16px; border-radius: 999px;
+  color: var(--app-text-2); font-size: 14px; text-decoration: none;
   white-space: nowrap; flex-shrink: 0;
-  transition: background 0.18s, color 0.18s, transform 0.18s;
+  transition: background 0.18s, color 0.18s, box-shadow 0.18s, transform 0.18s;
 }
-.nav-link.active { background: #fff; color: #0071e3; font-weight: 600; transform: scale(1.04); }
+.nav-link.active {
+  background: var(--app-pill); color: #0071e3; font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12), 0 4px 12px rgba(0, 0, 0, 0.08);
+  transform: scale(1.03);
+}
 @media (hover: hover) {
-  .nav-link:not(.active):hover { color: #1d1d1f; }
+  .nav-link:not(.active):hover { color: var(--app-text); }
 }
 .right .user { display: flex; align-items: center; gap: 8px; cursor: pointer; }
-.uname { font-size: 13px; color: #6e6e73; }
-.tool-alert { margin: 12px 32px 0; border-radius: 14px; }
+.user-avatar { color: #fff; font-weight: 600; font-size: 13px; }
+.uname { font-size: 13px; color: var(--app-text-2); }
+.tool-alert { margin: 12px 32px 0; border-radius: 14px; flex-shrink: 0; }
 .content { flex: 1; overflow: auto; }
 
-/* 手机显示（宽度 ≤ 768px）：顶栏收紧，导航始终单行 */
+/* 手机底部 Tab 栏 */
+.tabbar {
+  display: none;
+}
 @media (max-width: 768px) {
   .topbar { height: 52px; padding: 0 12px; }
-  .left { gap: 10px; min-width: 0; }
-  .logo { font-size: 15px; }
-  .nav { gap: 2px; }
-  .nav-link { height: 34px; padding: 0 10px; font-size: 13px; }
-  .nav-link.active { transform: none; }
+  .left { gap: 10px; }
+  .logo { font-size: 16px; }
+  .nav { display: none; }
   .uname { display: none; }
   .right .user { gap: 4px; padding: 4px 0; }
   .tool-alert { margin: 8px 12px 0; border-radius: 12px; }
   .content { -webkit-overflow-scrolling: touch; }
+  .content.has-tabbar { padding-bottom: calc(56px + env(safe-area-inset-bottom)); }
+
+  .tabbar {
+    display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 800;
+    padding: 6px 10px calc(6px + env(safe-area-inset-bottom));
+    background: var(--app-topbar);
+    backdrop-filter: saturate(180%) blur(22px);
+    -webkit-backdrop-filter: saturate(180%) blur(22px);
+    border-top: 1px solid var(--app-sep);
+  }
+  .tab-item {
+    flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    height: 44px; border-radius: 12px; text-decoration: none;
+    color: var(--app-text-3); font-size: 11px; font-weight: 500;
+    transition: color 0.15s, background 0.15s;
+  }
+  .tab-item .el-icon { font-size: 20px; }
+  .tab-item.active { color: #0071e3; font-weight: 600; }
+  .tab-item:active { background: var(--app-fill); }
 }
 </style>

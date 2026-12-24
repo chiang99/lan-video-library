@@ -97,6 +97,16 @@ if (!materialCols.includes('library')) {
 }
 db.exec('CREATE INDEX IF NOT EXISTS idx_materials_library ON materials(library)');
 
+// 兼容已有库：收藏标记与软删除（回收站）
+if (!materialCols.includes('favorite')) {
+  db.exec('ALTER TABLE materials ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0');
+}
+if (!materialCols.includes('deleted_at')) {
+  db.exec('ALTER TABLE materials ADD COLUMN deleted_at TEXT');
+}
+db.exec('CREATE INDEX IF NOT EXISTS idx_materials_favorite ON materials(favorite)');
+db.exec('CREATE INDEX IF NOT EXISTS idx_materials_deleted_at ON materials(deleted_at)');
+
 // 首次启动写入初始管理员
 const existingAdmin = db.prepare('SELECT id FROM users WHERE username = ?').get(config.admin.username);
 if (!existingAdmin) {
