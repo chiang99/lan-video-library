@@ -58,10 +58,16 @@ async function onLogin() {
   justify-content: center;
   background: #f5f5f7;
 }
-.login-card { width: 380px; padding: 28px 24px; border-radius: 24px; }
+.login-card { width: min(380px, 100%); padding: 28px 24px; border-radius: 24px; }
 .brand { text-align: center; margin-bottom: 24px; }
 .logo { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; color: #1d1d1f; }
 .sub { font-size: 13px; color: #6e6e73; margin-top: 6px; }
 .login-btn { width: 100%; }
 .tip { margin-top: 16px; font-size: 12px; color: #9aa0a6; text-align: center; }
+
+@media (max-width: 768px), (max-height: 480px) {
+  .login-wrap { padding: 20px 16px; overflow: auto; align-items: flex-start; }
+  .login-card { margin: auto 0; padding: 24px 18px; border-radius: 22px; }
+  .brand { margin-bottom: 18px; }
+}
 </style>

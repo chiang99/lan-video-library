@@ -39,8 +39,8 @@
       <router-view />
     </main>
 
-    <el-dialog v-model="pwdDialog" title="修改密码" width="380px">
-      <el-form :model="pwdForm" label-width="80px">
+    <el-dialog v-model="pwdDialog" title="修改密码" :width="isMobile ? '92vw' : '380px'">
+      <el-form :model="pwdForm" :label-width="isMobile ? 'auto' : '80px'" :label-position="isMobile ? 'top' : 'right'">
         <el-form-item label="原密码">
           <el-input v-model="pwdForm.oldPassword" type="password" show-password />
         </el-form-item>
@@ -54,11 +54,11 @@
       </template>
     </el-dialog>
 
-    <el-dialog v-model="settingsDialog" title="目录设置" width="480px">
+    <el-dialog v-model="settingsDialog" title="目录设置" :width="isMobile ? '94vw' : '480px'">
       <el-alert type="info" :closable="false" show-icon style="margin-bottom: 12px">
         多个目录用英文分号 ; 分隔；保存后自动重新扫描全部目录。
       </el-alert>
-      <el-form :model="settingsForm" label-width="100px">
+      <el-form :model="settingsForm" :label-width="isMobile ? 'auto' : '100px'" :label-position="isMobile ? 'top' : 'right'">
         <el-form-item label="成片库目录">
           <el-input v-model="settingsForm.finalRoot" placeholder="如 G:\达人视频ai修改英文版" />
         </el-form-item>
@@ -82,9 +82,11 @@ import { computed, reactive, ref, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import client from '../api/client';
+import { useIsMobile } from '../composables/useMobile';
 
 const route = useRoute();
 const router = useRouter();
+const isMobile = useIsMobile();
 const user = computed(() => JSON.parse(localStorage.getItem('user') || '{}'));
 
 const pwdDialog = ref(false);
@@ -173,18 +175,35 @@ async function changePassword() {
   display: flex; align-items: center; justify-content: space-between; padding: 0 32px;
 }
 .left { display: flex; align-items: center; gap: 26px; }
-.logo { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; color: #1d1d1f; }
+.logo { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; color: #1d1d1f; white-space: nowrap; flex-shrink: 0; }
 .nav { display: flex; align-items: center; gap: 4px; }
 .nav-link {
   display: flex; align-items: center; justify-content: center;
   height: 40px; padding: 0 18px; border-radius: 999px;
   color: #6e6e73; font-size: 14px; text-decoration: none;
+  white-space: nowrap; flex-shrink: 0;
   transition: background 0.18s, color 0.18s, transform 0.18s;
 }
 .nav-link.active { background: #fff; color: #0071e3; font-weight: 600; transform: scale(1.04); }
-.nav-link:hover { color: #1d1d1f; }
+@media (hover: hover) {
+  .nav-link:not(.active):hover { color: #1d1d1f; }
+}
 .right .user { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .uname { font-size: 13px; color: #6e6e73; }
 .tool-alert { margin: 12px 32px 0; border-radius: 14px; }
 .content { flex: 1; overflow: auto; }
+
+/* 手机显示（宽度 ≤ 768px）：顶栏收紧，导航始终单行 */
+@media (max-width: 768px) {
+  .topbar { height: 52px; padding: 0 12px; }
+  .left { gap: 10px; min-width: 0; }
+  .logo { font-size: 15px; }
+  .nav { gap: 2px; }
+  .nav-link { height: 34px; padding: 0 10px; font-size: 13px; }
+  .nav-link.active { transform: none; }
+  .uname { display: none; }
+  .right .user { gap: 4px; padding: 4px 0; }
+  .tool-alert { margin: 8px 12px 0; border-radius: 12px; }
+  .content { -webkit-overflow-scrolling: touch; }
+}
 </style>

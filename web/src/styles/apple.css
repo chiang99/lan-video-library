@@ -141,3 +141,46 @@ body {
   height: 0;
   background: transparent;
 }
+
+/* ===== 手机显示（宽度 ≤ 768px）全局适配 ===== */
+@media (max-width: 768px) {
+  /* 全屏弹窗（素材详情）：顶栏标题固定，内容区自己纵向滚动 */
+  .el-dialog.is-fullscreen {
+    width: 100vw;
+    max-width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    overflow: hidden;
+    box-shadow: none;
+  }
+  .el-dialog.is-fullscreen .el-dialog__header {
+    padding: 12px 12px 6px 16px;
+    flex-shrink: 0;
+  }
+  .el-dialog.is-fullscreen .el-dialog__title {
+    display: block;
+    padding-right: 36px;
+    font-size: 16px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .el-dialog.is-fullscreen .el-dialog__body {
+    flex: 1;
+    min-height: 0;
+    padding: 8px 14px 20px;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* 普通弹窗 / 确认框 / 提示条：窄屏下不超出屏幕 */
+  .el-dialog__body { padding: 14px 16px 18px; }
+  .el-dialog__footer { padding-bottom: 16px; }
+  .el-message-box { --el-messagebox-width: min(420px, 88vw); width: min(420px, 88vw); max-width: 88vw; }
+  .el-message { min-width: 0; max-width: 88vw; }
+  .el-dialog .el-form-item { margin-bottom: 14px; }
+  .el-form-item__label { font-size: 13px; }
+  .el-overlay-dialog { padding: 0; }
+}

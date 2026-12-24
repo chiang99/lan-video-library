@@ -44,6 +44,7 @@
 <script setup>
 import { computed, ref, nextTick, onMounted, onBeforeUnmount } from 'vue';
 import { Headset, Document } from '@element-plus/icons-vue';
+import { isTouchDevice } from '../composables/useMobile';
 
 const props = defineProps({ item: { type: Object, required: true } });
 defineEmits(['open']);
@@ -69,7 +70,11 @@ const statusClass = computed(() => {
   return 'warn';
 });
 
+// 手机等触屏设备没有真正的悬停：不做悬停预览，轻点卡片直接进详情播放
+const touchOnly = isTouchDevice();
+
 async function onEnter() {
+  if (touchOnly) return;
   hovering.value = true;
   await nextTick();
   const v = videoEl.value;
@@ -147,4 +152,10 @@ function fmtDuration(sec) {
 .title { font-size: 14px; font-weight: 500; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sub { display: flex; justify-content: space-between; font-size: 12px; color: #86868b; margin-top: 6px; }
 .tags { margin-top: 8px; display: flex; gap: 5px; flex-wrap: wrap; }
+
+/* 触屏设备没有真正悬停：取消 hover 浮起，改用按下轻微缩放作为点击反馈 */
+@media (hover: none) {
+  .card:hover { transform: none; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.06); }
+  .card:active { transform: scale(0.98); }
+}
 </style>

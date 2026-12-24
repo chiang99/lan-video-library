@@ -22,7 +22,7 @@
         <el-select v-model="filters.tag" placeholder="标签" clearable filterable allow-create default-first-option class="w-140" @change="reload">
           <el-option v-for="t in meta.tags" :key="t" :label="t" :value="t" />
         </el-select>
-        <el-select v-model="filters.sort" placeholder="排序" class="w-150" @change="reload">
+        <el-select v-model="filters.sort" placeholder="排序" class="w-150 sort-select" @change="reload">
           <el-option label="最新优先" value="newest" />
           <el-option label="名称 A→Z" value="name" />
           <el-option label="名称 Z→A" value="name_desc" />
@@ -33,8 +33,11 @@
         <el-input v-model="filters.search" placeholder="搜索名称 / 备注" clearable class="w-220" @keyup.enter="reload" @clear="reload">
           <template #prefix><el-icon><Search /></el-icon></template>
         </el-input>
-        <el-button @click="rescan"><el-icon><Refresh /></el-icon> 重新扫描</el-button>
-        <el-button type="primary" @click="pickUpload"><el-icon><Upload /></el-icon> 上传入库</el-button>
+        <el-button class="m-filter-btn" :type="activeFilterCount ? 'primary' : 'default'" plain @click="filterSheet = true">
+          筛选<span v-if="activeFilterCount" class="fc-badge">{{ activeFilterCount }}</span>
+        </el-button>
+        <el-button class="act-btn" @click="rescan"><el-icon><Refresh /></el-icon> 重新扫描</el-button>
+        <el-button class="act-btn" type="primary" @click="pickUpload"><el-icon><Upload /></el-icon> 上传入库</el-button>
         <input ref="fileInput" type="file" hidden multiple @change="onUpload" />
       </div>
     </div>
@@ -56,7 +59,15 @@
     </div>
 
     <!-- 详情弹窗 -->
-    <el-dialog v-model="detailVisible" :title="detail?.name || '素材详情'" width="860px" destroy-on-close @opened="tryDetailPlay">
+    <el-dialog
+      v-model="detailVisible"
+      :title="detail?.name || '素材详情'"
+      :width="isMobile ? '100vw' : '860px'"
+      :fullscreen="isMobile"
+      destroy-on-close
+      class="detail-dialog"
+      @opened="tryDetailPlay"
+    >
       <div v-if="detail" class="detail">
         <div class="player">
           <template v-if="detail.type === 'video'">
@@ -70,7 +81,7 @@
               class="player-video"
               @volumechange="onDetailVolume"
             />
-            <span v-if="detailMuted" class="muted-tip">已静音自动播放 · 点击播放器喇叭开启声音</span>
+            <span v-if="detailMuted" class="muted-tip">已静音播放 · 点击喇叭开启声音</span>
           </template>
           <img v-else-if="detail.type === 'image'" :src="withToken(detail.streamUrl)" class="player-img" />
           <audio v-else-if="detail.type === 'audio'" :src="withToken(detail.streamUrl)" controls class="player-audio" />
@@ -149,23 +160,89 @@
         </div>
       </div>
     </el-dialog>
+
+    <!-- 手机端筛选面板（底部弹出）：类目 / 品牌 / 状态 / 标签 / 排序 -->
+    <transition name="sheet">
+      <div v-if="filterSheet" class="sheet-mask" @click.self="filterSheet = false">
+        <div class="sheet-panel">
+          <div class="sheet-grip"></div>
+          <div class="sheet-title">筛选与排序</div>
+          <div class="sheet-grid">
+            <div class="sheet-field span2">
+              <label>排序</label>
+              <el-select v-model="filters.sort" class="w-full" @change="reload">
+                <el-option label="最新优先" value="newest" />
+                <el-option label="名称 A→Z" value="name" />
+                <el-option label="名称 Z→A" value="name_desc" />
+                <el-option label="大小从大到小" value="size" />
+              </el-select>
+            </div>
+            <div class="sheet-field">
+              <label>类目</label>
+              <el-select v-model="filters.category" placeholder="全部" clearable filterable allow-create default-first-option class="w-full" @change="reload">
+                <el-option v-for="c in meta.categories" :key="c" :label="c" :value="c" />
+              </el-select>
+            </div>
+            <div class="sheet-field">
+              <label>品牌</label>
+              <el-select v-model="filters.brand" placeholder="全部" clearable filterable allow-create default-first-option class="w-full" @change="reload">
+                <el-option v-for="b in meta.brands" :key="b" :label="b" :value="b" />
+              </el-select>
+            </div>
+            <div class="sheet-field">
+              <label>状态</label>
+              <el-select v-model="filters.status" placeholder="全部" clearable class="w-full" @change="reload">
+                <el-option v-for="s in meta.statuses" :key="s" :label="s" :value="s" />
+              </el-select>
+            </div>
+            <div class="sheet-field">
+              <label>标签</label>
+              <el-select v-model="filters.tag" placeholder="全部" clearable filterable allow-create default-first-option class="w-full" @change="reload">
+                <el-option v-for="t in meta.tags" :key="t" :label="t" :value="t" />
+              </el-select>
+            </div>
+          </div>
+          <div class="sheet-actions">
+            <el-button @click="resetFilters">重置</el-button>
+            <el-button type="primary" @click="filterSheet = false">完成</el-button>
+          </div>
+        </div>
+      </div>
+    </transition>
   </div>
 </template>
 
 <script setup>
-import { onMounted, reactive, ref, watch } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import client from '../api/client';
 import MaterialCard from '../components/MaterialCard.vue';
+import { useIsMobile } from '../composables/useMobile';
 
 const route = useRoute();
+const isMobile = useIsMobile();
 const filters = reactive({ type: '', library: route.meta.library || '', category: '', brand: '', status: '', tag: '', search: '', sort: 'newest' });
 const meta = ref({ categories: [], brands: [], statuses: [], authors: [], tags: [] });
 const list = ref([]);
 const total = ref(0);
 const page = ref(1);
 const pageSize = 60;
+const filterSheet = ref(false);
+
+// 手机端筛选按钮上的角标：有几个筛选条处在非默认状态
+const activeFilterCount = computed(() =>
+  ['category', 'brand', 'status', 'tag'].filter((k) => filters[k]).length + (filters.sort !== 'newest' ? 1 : 0)
+);
+
+function resetFilters() {
+  filters.category = '';
+  filters.brand = '';
+  filters.status = '';
+  filters.tag = '';
+  filters.sort = 'newest';
+  reload();
+}
 
 const detailVisible = ref(false);
 const detail = ref(null);
@@ -391,6 +468,73 @@ onMounted(() => { loadMeta(); loadList(); });
 .cm-add { display: flex; gap: 8px; margin-top: 10px; }
 
 @media (max-width: 1200px) { .grid { grid-template-columns: repeat(4, 1fr); } }
-@media (max-width: 900px) { .grid { grid-template-columns: repeat(3, 1fr); } }
-@media (max-width: 640px) { .grid { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 900px) { .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* 手机端筛选按钮与底部筛选面板（桌面隐藏按钮） */
+.m-filter-btn { display: none; }
+.fc-badge {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 16px; height: 16px; padding: 0 4px; margin-left: 5px;
+  border-radius: 999px; background: #0071e3; color: #fff; font-size: 11px; line-height: 1;
+}
+.sheet-mask {
+  position: fixed; inset: 0; z-index: 2000;
+  background: rgba(0, 0, 0, 0.32);
+  display: flex; align-items: flex-end; justify-content: center;
+}
+.sheet-panel {
+  width: 100%; max-width: 520px; max-height: 82dvh;
+  overflow-y: auto; overscroll-behavior: contain;
+  background: #fff; border-radius: 22px 22px 0 0;
+  padding: 8px 16px calc(16px + env(safe-area-inset-bottom));
+  box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.18);
+}
+.sheet-grip { width: 36px; height: 5px; border-radius: 999px; background: rgba(0, 0, 0, 0.14); margin: 2px auto 10px; }
+.sheet-title { font-size: 16px; font-weight: 600; color: #1d1d1f; margin-bottom: 12px; text-align: center; }
+.sheet-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
+.sheet-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.sheet-field.span2 { grid-column: 1 / -1; }
+.sheet-field label { font-size: 12px; color: #86868b; padding-left: 4px; }
+.sheet-actions { display: flex; gap: 10px; margin-top: 16px; }
+.sheet-actions .el-button { flex: 1; margin-left: 0; height: 40px; }
+.sheet-enter-active, .sheet-leave-active { transition: opacity 0.22s ease; }
+.sheet-enter-active .sheet-panel, .sheet-leave-active .sheet-panel { transition: transform 0.24s ease; }
+.sheet-enter-from, .sheet-leave-to { opacity: 0; }
+.sheet-enter-from .sheet-panel, .sheet-leave-to .sheet-panel { transform: translateY(100%); }
+
+/* 手机显示（宽度 ≤ 768px） */
+@media (max-width: 768px) {
+  .library { padding: 12px 12px 24px; }
+
+  /* 筛选栏：只保留类型分段 + 搜索 + 筛选入口，其余下拉收进底部面板 */
+  .filter-bar { flex-direction: column; align-items: stretch; gap: 8px; margin-bottom: 12px; }
+  .filter-bar .left { display: block; width: 100%; }
+  .filter-bar .left .el-select { display: none; }
+  .filter-bar .left .type-group { display: flex; width: 100%; }
+  .filter-bar .left .type-group :deep(.el-radio-button) { flex: 1; }
+  .filter-bar .left .type-group :deep(.el-radio-button__inner) { width: 100%; padding: 7px 0; }
+
+  .filter-bar .right { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .filter-bar .right .w-220 { width: 100%; min-width: 0; }
+  .filter-bar .right .w-220 :deep(.el-input__wrapper) { padding: 1px 8px; }
+  .filter-bar .right .w-220 :deep(.el-input__inner) { font-size: 13px; }
+  .filter-bar .right .m-filter-btn { display: inline-flex; margin-left: 0; }
+  .filter-bar .right .act-btn { width: 100%; margin-left: 0; }
+
+  .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .empty { padding: 40px 0; }
+  .pager { margin-top: 16px; }
+
+  /* 详情弹窗全屏：视频在上居中，信息与表单在下，单列纵向滚动 */
+  .detail { flex-direction: column; align-items: stretch; gap: 14px; }
+  .player { align-self: center; height: min(46dvh, 560px); max-width: 100%; border-radius: 16px; }
+  .player-video, .player-img { border-radius: 16px; }
+  .muted-tip { white-space: normal; text-align: center; max-width: calc(100% - 16px); line-height: 1.35; }
+  .info { min-width: 0; width: 100%; overflow: visible; }
+  .actions { justify-content: stretch; gap: 8px; }
+  .actions .el-button { flex: 1; margin-left: 0; }
+  .actions .el-dropdown { flex: 1; }
+  .actions .el-dropdown .el-button { width: 100%; }
+}
 </style>
