@@ -69,44 +69,48 @@
       @opened="tryDetailPlay"
     >
       <div v-if="detail" class="detail">
-        <div class="player">
-          <button type="button" class="m-close" aria-label="关闭返回" @click="detailVisible = false">
-            <el-icon><Close /></el-icon>
-          </button>
-          <button
-            type="button"
-            class="nav-btn prev"
-            aria-label="上一个"
-            :disabled="!hasPrev || switching"
-            @click.stop="switchDetail(-1)"
-          >
-            <el-icon><ArrowLeft /></el-icon>
-          </button>
-          <button
-            type="button"
-            class="nav-btn next"
-            aria-label="下一个"
-            :disabled="!hasNext || switching"
-            @click.stop="switchDetail(1)"
-          >
-            <el-icon><ArrowRight /></el-icon>
-          </button>
-          <template v-if="detail.type === 'video'">
-            <video
-              ref="detailVideo"
-              :src="withToken(detail.streamUrl)"
-              :poster="detail.posterUrl ? withToken(detail.posterUrl) : undefined"
-              controls
-              playsinline
-              preload="auto"
-              class="player-video"
-              @volumechange="onDetailVolume"
-            />
-            <span v-if="detailMuted" class="muted-tip">已静音播放 · 点击喇叭开启声音</span>
-          </template>
-          <img v-else-if="detail.type === 'image'" :src="withToken(detail.streamUrl)" class="player-img" />
-          <audio v-else-if="detail.type === 'audio'" :src="withToken(detail.streamUrl)" controls class="player-audio" />
-          <div v-else class="placeholder-doc">文档：{{ detail.name }}</div>
+        <div class="media-col">
+          <div class="player">
+            <button type="button" class="m-close" aria-label="关闭返回" @click="detailVisible = false">
+              <el-icon><Close /></el-icon>
+            </button>
+            <template v-if="detail.type === 'video'">
+              <video
+                ref="detailVideo"
+                :src="withToken(detail.streamUrl)"
+                :poster="detail.posterUrl ? withToken(detail.posterUrl) : undefined"
+                controls
+                playsinline
+                preload="auto"
+                class="player-video"
+                @volumechange="onDetailVolume"
+              />
+              <span v-if="detailMuted" class="muted-tip">已静音播放 · 点击喇叭开启声音</span>
+            </template>
+            <img v-else-if="detail.type === 'image'" :src="withToken(detail.streamUrl)" class="player-img" />
+            <audio v-else-if="detail.type === 'audio'" :src="withToken(detail.streamUrl)" controls class="player-audio" />
+            <div v-else class="placeholder-doc">文档：{{ detail.name }}</div>
+          </div>
+          <div class="detail-nav">
+            <button
+              type="button"
+              class="nav-btn prev"
+              :disabled="!hasPrev || switching"
+              @click="switchDetail(-1)"
+            >
+              <el-icon><ArrowLeft /></el-icon>
+              <span>上一个</span>
+            </button>
+            <button
+              type="button"
+              class="nav-btn next"
+              :disabled="!hasNext || switching"
+              @click="switchDetail(1)"
+            >
+              <span>下一个</span>
+              <el-icon><ArrowRight /></el-icon>
+            </button>
+          </div>
         </div>
         <div class="info">
           <el-descriptions :column="1" size="small" border>
@@ -524,6 +528,7 @@ onMounted(() => { loadMeta(); loadList(); });
 .pager { display: flex; justify-content: center; margin-top: 22px; }
 
 .detail { display: flex; gap: 22px; align-items: flex-start; }
+.media-col { display: inline-flex; flex-direction: column; gap: 10px; flex: 0 0 auto; max-width: 100%; }
 .player { position: relative; flex: 0 0 auto; height: min(620px, 82vh); aspect-ratio: 9 / 16; background: #000; border-radius: 18px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
 .player-video, .player-img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 18px; }
 .muted-tip { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); padding: 4px 12px; border-radius: 999px; background: rgba(0, 0, 0, 0.6); color: #fff; font-size: 12px; white-space: nowrap; pointer-events: none; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
@@ -531,29 +536,19 @@ onMounted(() => { loadMeta(); loadList(); });
 .placeholder-doc { color: #ccc; }
 .m-close { display: none; }
 
-/* 详情两侧的上一个/下一个切换按钮：电脑端悬停播放器时浮现 */
+/* 上一个/下一个放在视频下方，避免遮挡画面 */
+.detail-nav { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; }
 .nav-btn {
-  position: absolute; top: 50%; transform: translateY(-50%);
-  z-index: 3;
-  width: 42px; height: 42px; padding: 0; border: 0; border-radius: 999px;
-  display: flex; align-items: center; justify-content: center;
-  background: rgba(0, 0, 0, 0.45); color: #fff; cursor: pointer;
-  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
-  opacity: 0; pointer-events: none;
-  transition: opacity 0.18s ease, background 0.18s ease;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 38px; padding: 0 16px; border-radius: 999px;
+  border: 1px solid rgba(0, 0, 0, 0.08); background: #f5f5f7; color: #1d1d1f;
+  font-size: 13px; line-height: 1; cursor: pointer; white-space: nowrap;
+  transition: background 0.18s ease, color 0.18s ease, transform 0.12s ease, opacity 0.18s ease;
 }
-.nav-btn .el-icon { font-size: 22px; }
-.nav-btn.prev { left: 12px; }
-.nav-btn.next { right: 12px; }
-.player:hover .nav-btn { opacity: 1; pointer-events: auto; }
-.nav-btn:hover { background: rgba(0, 0, 0, 0.68); }
-.nav-btn:active { transform: translateY(-50%) scale(0.92); }
-.nav-btn:disabled { display: none; }
-/* 触屏没有 hover：按钮常驻淡显 */
-@media (hover: none), (pointer: coarse) {
-  .nav-btn { opacity: 0.85; pointer-events: auto; }
-}
+.nav-btn .el-icon { font-size: 16px; }
+.nav-btn:hover:not(:disabled) { background: #e9e9ed; color: #0071e3; }
+.nav-btn:active:not(:disabled) { transform: scale(0.96); }
+.nav-btn:disabled { opacity: 0.35; cursor: not-allowed; }
 .info { flex: 1; min-width: 250px; overflow: auto; font-size: 13px; }
 .info :deep(.el-descriptions__label), .info :deep(.el-descriptions__content),
 .info :deep(.el-form-item__label) { font-size: 13px; }
@@ -626,13 +621,14 @@ onMounted(() => { loadMeta(); loadList(); });
   .empty { padding: 40px 0; }
   .pager { margin-top: 16px; }
 
-  /* 详情弹窗全屏：视频在上居中放大，信息与表单在下，单列纵向滚动 */
-  .detail { flex-direction: column; align-items: stretch; gap: 14px; }
+  /* 详情弹窗全屏：视频在上居中放大，切换按钮在视频下方，信息与表单再往下 */
+  .detail { flex-direction: column; align-items: stretch; gap: 12px; }
+  .media-col { width: 100%; gap: 8px; }
   .player { align-self: center; height: min(66dvh, 680px); max-width: 100%; border-radius: 16px; }
   .player-video, .player-img { border-radius: 16px; }
-  .nav-btn { width: 38px; height: 38px; }
-  .nav-btn.prev { left: 8px; }
-  .nav-btn.next { right: 8px; }
+  .detail-nav { gap: 8px; }
+  .nav-btn { flex: 1; height: 44px; padding: 0 12px; font-size: 14px; }
+  .nav-btn .el-icon { font-size: 18px; }
   .m-close {
     display: flex; align-items: center; justify-content: center;
     position: absolute; top: 10px; right: 10px; z-index: 3;
