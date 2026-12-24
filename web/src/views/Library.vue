@@ -73,6 +73,24 @@
           <button type="button" class="m-close" aria-label="关闭返回" @click="detailVisible = false">
             <el-icon><Close /></el-icon>
           </button>
+          <button
+            type="button"
+            class="nav-btn prev"
+            aria-label="上一个"
+            :disabled="!hasPrev || switching"
+            @click.stop="switchDetail(-1)"
+          >
+            <el-icon><ArrowLeft /></el-icon>
+          </button>
+          <button
+            type="button"
+            class="nav-btn next"
+            aria-label="下一个"
+            :disabled="!hasNext || switching"
+            @click.stop="switchDetail(1)"
+          >
+            <el-icon><ArrowRight /></el-icon>
+          </button>
           <template v-if="detail.type === 'video'">
             <video
               ref="detailVideo"
@@ -216,7 +234,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import client from '../api/client';
@@ -254,6 +272,16 @@ const detailMuted = ref(false);
 const saving = ref(false);
 const commentText = ref('');
 const fileInput = ref();
+const switching = ref(false);
+const currentId = ref(null);
+
+// 详情内上一个/下一个：优先在当前页列表中切换，到页边界时自动翻页
+const detailIndex = computed(() => list.value.findIndex((i) => i.id === currentId.value));
+const hasPrev = computed(() => detailIndex.value > 0 || (detailIndex.value !== -1 && page.value > 1));
+const hasNext = computed(() =>
+  (detailIndex.value !== -1 && detailIndex.value < list.value.length - 1)
+  || page.value * pageSize < total.value
+);
 
 async function loadMeta() {
   meta.value = await client.get('/materials/meta/filters');
@@ -311,10 +339,54 @@ async function onUpload(e) {
 }
 
 async function openDetail(item) {
+  currentId.value = item.id;
   detail.value = await client.get(`/materials/${item.id}`);
   detailMuted.value = false;
   detailVisible.value = true;
+  // 弹窗已打开时切换上/下一个，@opened 不会再触发，需要在这里主动播放
+  await nextTick();
+  tryDetailPlay();
 }
+
+async function switchDetail(delta) {
+  if (switching.value || !detailVisible.value) return;
+  const idx = detailIndex.value;
+  let target = null;
+  switching.value = true;
+  try {
+    if (delta < 0) {
+      if (idx > 0) {
+        target = list.value[idx - 1];
+      } else if (page.value > 1) {
+        page.value -= 1;
+        await loadList();
+        target = list.value[list.value.length - 1];
+      }
+    } else {
+      if (idx >= 0 && idx < list.value.length - 1) {
+        target = list.value[idx + 1];
+      } else if (page.value * pageSize < total.value) {
+        page.value += 1;
+        await loadList();
+        target = list.value[0];
+      }
+    }
+    if (target) await openDetail(target);
+  } finally {
+    switching.value = false;
+  }
+}
+
+// 电脑端键盘左右方向键也可切换（输入框内不拦截）
+function onDetailKeydown(e) {
+  if (!detailVisible.value) return;
+  const tag = (e.target?.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable) return;
+  if (e.key === 'ArrowLeft') switchDetail(-1);
+  else if (e.key === 'ArrowRight') switchDetail(1);
+}
+onMounted(() => window.addEventListener('keydown', onDetailKeydown));
+onBeforeUnmount(() => window.removeEventListener('keydown', onDetailKeydown));
 
 // 详情播放器：优先有声自动播放；被浏览器自动播放策略拦截时静音兜底，避免停在黑屏
 async function tryDetailPlay() {
@@ -458,6 +530,30 @@ onMounted(() => { loadMeta(); loadList(); });
 .player-audio { width: 100%; }
 .placeholder-doc { color: #ccc; }
 .m-close { display: none; }
+
+/* 详情两侧的上一个/下一个切换按钮：电脑端悬停播放器时浮现 */
+.nav-btn {
+  position: absolute; top: 50%; transform: translateY(-50%);
+  z-index: 3;
+  width: 42px; height: 42px; padding: 0; border: 0; border-radius: 999px;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(0, 0, 0, 0.45); color: #fff; cursor: pointer;
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+  opacity: 0; pointer-events: none;
+  transition: opacity 0.18s ease, background 0.18s ease;
+}
+.nav-btn .el-icon { font-size: 22px; }
+.nav-btn.prev { left: 12px; }
+.nav-btn.next { right: 12px; }
+.player:hover .nav-btn { opacity: 1; pointer-events: auto; }
+.nav-btn:hover { background: rgba(0, 0, 0, 0.68); }
+.nav-btn:active { transform: translateY(-50%) scale(0.92); }
+.nav-btn:disabled { display: none; }
+/* 触屏没有 hover：按钮常驻淡显 */
+@media (hover: none), (pointer: coarse) {
+  .nav-btn { opacity: 0.85; pointer-events: auto; }
+}
 .info { flex: 1; min-width: 250px; overflow: auto; font-size: 13px; }
 .info :deep(.el-descriptions__label), .info :deep(.el-descriptions__content),
 .info :deep(.el-form-item__label) { font-size: 13px; }
@@ -532,8 +628,11 @@ onMounted(() => { loadMeta(); loadList(); });
 
   /* 详情弹窗全屏：视频在上居中放大，信息与表单在下，单列纵向滚动 */
   .detail { flex-direction: column; align-items: stretch; gap: 14px; }
-  .player { align-self: center; height: min(62dvh, 640px); max-width: 100%; border-radius: 16px; }
+  .player { align-self: center; height: min(66dvh, 680px); max-width: 100%; border-radius: 16px; }
   .player-video, .player-img { border-radius: 16px; }
+  .nav-btn { width: 38px; height: 38px; }
+  .nav-btn.prev { left: 8px; }
+  .nav-btn.next { right: 8px; }
   .m-close {
     display: flex; align-items: center; justify-content: center;
     position: absolute; top: 10px; right: 10px; z-index: 3;
