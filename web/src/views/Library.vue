@@ -56,10 +56,22 @@
     </div>
 
     <!-- 详情弹窗 -->
-    <el-dialog v-model="detailVisible" :title="detail?.name || '素材详情'" width="860px" destroy-on-close>
+    <el-dialog v-model="detailVisible" :title="detail?.name || '素材详情'" width="860px" destroy-on-close @opened="tryDetailPlay">
       <div v-if="detail" class="detail">
         <div class="player">
-          <video v-if="detail.type === 'video'" :src="withToken(detail.streamUrl)" controls autoplay class="player-video" />
+          <template v-if="detail.type === 'video'">
+            <video
+              ref="detailVideo"
+              :src="withToken(detail.streamUrl)"
+              :poster="detail.posterUrl ? withToken(detail.posterUrl) : undefined"
+              controls
+              playsinline
+              preload="auto"
+              class="player-video"
+              @volumechange="onDetailVolume"
+            />
+            <span v-if="detailMuted" class="muted-tip">已静音自动播放 · 点击播放器喇叭开启声音</span>
+          </template>
           <img v-else-if="detail.type === 'image'" :src="withToken(detail.streamUrl)" class="player-img" />
           <audio v-else-if="detail.type === 'audio'" :src="withToken(detail.streamUrl)" controls class="player-audio" />
           <div v-else class="placeholder-doc">文档：{{ detail.name }}</div>
@@ -157,6 +169,8 @@ const pageSize = 60;
 
 const detailVisible = ref(false);
 const detail = ref(null);
+const detailVideo = ref(null);
+const detailMuted = ref(false);
 const saving = ref(false);
 const commentText = ref('');
 const fileInput = ref();
@@ -218,7 +232,30 @@ async function onUpload(e) {
 
 async function openDetail(item) {
   detail.value = await client.get(`/materials/${item.id}`);
+  detailMuted.value = false;
   detailVisible.value = true;
+}
+
+// 详情播放器：优先有声自动播放；被浏览器自动播放策略拦截时静音兜底，避免停在黑屏
+async function tryDetailPlay() {
+  const v = detailVideo.value;
+  if (!v) return;
+  detailMuted.value = false;
+  v.muted = false;
+  v.volume = 1;
+  try {
+    await v.play();
+  } catch {
+    v.muted = true;
+    detailMuted.value = true;
+    v.play().catch(() => {});
+  }
+}
+
+// 用户在播放器里手动打开声音后收起静音提示
+function onDetailVolume() {
+  const v = detailVideo.value;
+  if (v && !v.muted) detailMuted.value = false;
 }
 
 async function saveDetail() {
@@ -335,8 +372,9 @@ onMounted(() => { loadMeta(); loadList(); });
 .pager { display: flex; justify-content: center; margin-top: 22px; }
 
 .detail { display: flex; gap: 22px; align-items: flex-start; }
-.player { flex: 0 0 auto; height: min(620px, 82vh); aspect-ratio: 9 / 16; background: #000; border-radius: 18px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.player { position: relative; flex: 0 0 auto; height: min(620px, 82vh); aspect-ratio: 9 / 16; background: #000; border-radius: 18px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
 .player-video, .player-img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 18px; }
+.muted-tip { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); padding: 4px 12px; border-radius: 999px; background: rgba(0, 0, 0, 0.6); color: #fff; font-size: 12px; white-space: nowrap; pointer-events: none; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
 .player-audio { width: 100%; }
 .placeholder-doc { color: #ccc; }
 .info { flex: 1; min-width: 250px; overflow: auto; font-size: 13px; }
