@@ -10,17 +10,23 @@
           <el-radio-button value="audio">音频</el-radio-button>
           <el-radio-button value="doc">文档</el-radio-button>
         </el-radio-group>
-        <el-select v-model="filters.category" placeholder="类目" clearable class="w-140" @change="reload">
+        <el-select v-model="filters.category" placeholder="类目" clearable filterable allow-create default-first-option class="w-140" @change="reload">
           <el-option v-for="c in meta.categories" :key="c" :label="c" :value="c" />
         </el-select>
-        <el-select v-model="filters.brand" placeholder="品牌" clearable class="w-140" @change="reload">
+        <el-select v-model="filters.brand" placeholder="品牌" clearable filterable allow-create default-first-option class="w-140" @change="reload">
           <el-option v-for="b in meta.brands" :key="b" :label="b" :value="b" />
         </el-select>
         <el-select v-model="filters.status" placeholder="状态" clearable class="w-160" @change="reload">
           <el-option v-for="s in meta.statuses" :key="s" :label="s" :value="s" />
         </el-select>
-        <el-select v-model="filters.tag" placeholder="标签" clearable filterable class="w-140" @change="reload">
+        <el-select v-model="filters.tag" placeholder="标签" clearable filterable allow-create default-first-option class="w-140" @change="reload">
           <el-option v-for="t in meta.tags" :key="t" :label="t" :value="t" />
+        </el-select>
+        <el-select v-model="filters.sort" placeholder="排序" class="w-150" @change="reload">
+          <el-option label="最新优先" value="newest" />
+          <el-option label="名称 A→Z" value="name" />
+          <el-option label="名称 Z→A" value="name_desc" />
+          <el-option label="大小从大到小" value="size" />
         </el-select>
       </div>
       <div class="right">
@@ -104,8 +110,16 @@
           <div class="actions">
             <el-button type="primary" :loading="saving" @click="saveDetail">保存信息</el-button>
             <el-button @click="downloadDetail"><el-icon><Download /></el-icon> 下载</el-button>
-            <el-button @click="copyPath"><el-icon><CopyDocument /></el-icon> 复制路径</el-button>
-            <el-button @click="openFolder"><el-icon><FolderOpened /></el-icon> 打开文件夹</el-button>
+            <el-dropdown @command="onMore">
+              <el-button>更多<el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item command="copy">复制路径</el-dropdown-item>
+                  <el-dropdown-item command="folder">打开文件夹</el-dropdown-item>
+                  <el-dropdown-item command="delete" divided>删除文件</el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
           </div>
 
           <div class="comments">
@@ -129,12 +143,12 @@
 <script setup>
 import { onMounted, reactive, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
-import { ElMessage } from 'element-plus';
+import { ElMessage, ElMessageBox } from 'element-plus';
 import client from '../api/client';
 import MaterialCard from '../components/MaterialCard.vue';
 
 const route = useRoute();
-const filters = reactive({ type: '', library: route.meta.library || '', category: '', brand: '', status: '', tag: '', search: '' });
+const filters = reactive({ type: '', library: route.meta.library || '', category: '', brand: '', status: '', tag: '', search: '', sort: 'newest' });
 const meta = ref({ categories: [], brands: [], statuses: [], authors: [], tags: [] });
 const list = ref([]);
 const total = ref(0);
@@ -248,6 +262,30 @@ async function openFolder() {
   ElMessage.success('已打开所在文件夹');
 }
 
+function onMore(command) {
+  if (command === 'copy') copyPath();
+  else if (command === 'folder') openFolder();
+  else if (command === 'delete') deleteDetail();
+}
+
+async function deleteDetail() {
+  const d = detail.value;
+  try {
+    await ElMessageBox.confirm(
+      '删除后将同时移除该素材记录和磁盘文件，此操作不可恢复。确认删除？',
+      '删除确认',
+      { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消', confirmButtonClass: 'el-button--danger' }
+    );
+  } catch {
+    return; // 用户取消
+  }
+  await client.delete(`/materials/${d.id}`);
+  ElMessage.success('已删除');
+  detailVisible.value = false;
+  detail.value = null;
+  loadList();
+}
+
 async function addComment() {
   const text = commentText.value.trim();
   if (!text) return;
@@ -277,6 +315,7 @@ onMounted(() => { loadMeta(); loadList(); });
 .filter-bar { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
 .filter-bar .left, .filter-bar .right { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .w-140 { width: 140px; }
+.w-150 { width: 150px; }
 .w-160 { width: 160px; }
 .w-220 { width: 220px; }
 .w-full { width: 100%; }

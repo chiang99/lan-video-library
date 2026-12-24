@@ -169,7 +169,13 @@ router.get('/', (req, res) => {
   }
 
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
-  const order = sort === 'name' ? 'ORDER BY name ASC' : 'ORDER BY datetime(created_at) DESC';
+  const ORDER_MAP = {
+    newest: 'ORDER BY datetime(created_at) DESC, id DESC',
+    name: 'ORDER BY name ASC',
+    name_desc: 'ORDER BY name DESC',
+    size: 'ORDER BY size DESC',
+  };
+  const order = ORDER_MAP[sort] || ORDER_MAP.newest;
 
   const total = db
     .prepare(`SELECT COUNT(*) AS c FROM materials ${tagJoin} ${whereSql}`)
@@ -363,6 +369,33 @@ router.get('/:id/path', (req, res) => {
   const hit = requireMaterial(req, res);
   if (!hit) return;
   res.json({ path: hit.abs, name: hit.m.name });
+});
+
+// 删除素材：移除磁盘文件、封面及关联记录
+router.delete('/:id', (req, res) => {
+  const m = db.prepare('SELECT * FROM materials WHERE id = ?').get(Number(req.params.id));
+  if (!m) return res.status(404).json({ message: '素材不存在' });
+
+  const abs = resolveAbs(m);
+  if (abs && fs.existsSync(abs)) {
+    try {
+      fs.unlinkSync(abs);
+    } catch (e) {
+      return res.status(500).json({ message: '删除磁盘文件失败：' + e.message });
+    }
+  }
+  if (m.poster_path) {
+    const posterAbs = path.join(config.rootDir, m.poster_path);
+    if (fs.existsSync(posterAbs)) {
+      try { fs.unlinkSync(posterAbs); } catch { /* 封面删除失败不阻断记录删除 */ }
+    }
+  }
+
+  db.prepare('DELETE FROM comments WHERE material_id = ?').run(m.id);
+  db.prepare('DELETE FROM material_tags WHERE material_id = ?').run(m.id);
+  db.prepare('DELETE FROM material_versions WHERE material_id = ?').run(m.id);
+  db.prepare('DELETE FROM materials WHERE id = ?').run(m.id);
+  res.json({ message: '已删除' });
 });
 
 // 在系统资源管理器中定位该文件（仅后端所在电脑有效）

@@ -8,12 +8,13 @@
         <img v-if="!hovering" :src="withToken(item.posterUrl) || placeholder" class="thumb" :alt="item.name" loading="lazy" />
         <video
           v-if="hovering"
+          ref="videoEl"
           :src="withToken(item.streamUrl)"
           class="thumb"
           autoplay
-          muted
           loop
           playsinline
+          :muted="muted"
         />
       </template>
       <!-- 音频 / 文档占位 -->
@@ -25,6 +26,7 @@
       <span class="badge type-badge">{{ typeLabel }}</span>
       <span class="badge status-badge" :class="statusClass">{{ item.status }}</span>
       <span v-if="item.duration" class="duration">{{ fmtDuration(item.duration) }}</span>
+      <span v-if="hovering && item.type === 'video' && muted" class="muted-badge">静音·点击页面后有声</span>
     </div>
     <div class="meta">
       <div class="title" :title="item.name">{{ item.name }}</div>
@@ -40,7 +42,7 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue';
+import { computed, ref, nextTick, onMounted, onBeforeUnmount } from 'vue';
 import { Headset, Document } from '@element-plus/icons-vue';
 
 const props = defineProps({ item: { type: Object, required: true } });
@@ -54,6 +56,8 @@ function withToken(url) {
 }
 
 const hovering = ref(false);
+const muted = ref(true);
+const videoEl = ref(null);
 const placeholder =
   'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="100%" height="100%" fill="%23e5e6eb"/><text x="50%" y="50%" fill="%239aa0a6" text-anchor="middle" font-size="16">无封面</text></svg>';
 
@@ -65,8 +69,48 @@ const statusClass = computed(() => {
   return 'warn';
 });
 
-function onEnter() { hovering.value = true; }
-function onLeave() { hovering.value = false; }
+async function onEnter() {
+  hovering.value = true;
+  await nextTick();
+  const v = videoEl.value;
+  if (!v) return;
+  // 优先有声播放；浏览器自动播放策略拦截时先静音兜底，避免起不来
+  v.muted = false;
+  v.volume = 1;
+  try {
+    await v.play();
+    muted.value = false;
+  } catch {
+    v.muted = true;
+    muted.value = true;
+    v.play().catch(() => {});
+  }
+}
+
+function onLeave() {
+  hovering.value = false;
+  videoEl.value = null;
+}
+
+// 页面获得一次点击 / 按键（用户激活）后，解除当前悬停视频的静音
+function onUserActivate() {
+  const v = videoEl.value;
+  if (v && hovering.value) {
+    v.muted = false;
+    v.volume = 1;
+    muted.value = false;
+    v.play().catch(() => {});
+  }
+}
+
+onMounted(() => {
+  document.addEventListener('pointerdown', onUserActivate, true);
+  document.addEventListener('keydown', onUserActivate, true);
+});
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', onUserActivate, true);
+  document.removeEventListener('keydown', onUserActivate, true);
+});
 
 function fmtDuration(sec) {
   if (!sec) return '';
@@ -93,6 +137,7 @@ function fmtDuration(sec) {
 .status-badge.warn { background: #ff7d00; }
 .status-badge.bad { background: #f53f3f; }
 .duration { position: absolute; right: 8px; bottom: 8px; color: #fff; font-size: 12px; background: rgba(0,0,0,.5); padding: 1px 6px; border-radius: 4px; }
+.muted-badge { position: absolute; left: 8px; bottom: 8px; color: #fff; font-size: 11px; background: rgba(0,0,0,.55); padding: 1px 6px; border-radius: 4px; }
 .meta { padding: 10px 12px; }
 .title { font-size: 14px; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sub { display: flex; justify-content: space-between; font-size: 12px; color: #86909c; margin-top: 6px; }
