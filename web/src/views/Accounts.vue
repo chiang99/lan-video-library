@@ -120,8 +120,8 @@ onMounted(load);
 </script>
 
 <style scoped>
-.accounts { padding: 16px; }
-.bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
-.bar h3 { margin: 0; }
+.accounts { padding: 24px 32px; }
+.bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; }
+.bar h3 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
 .w-full { width: 100%; }
 </style>

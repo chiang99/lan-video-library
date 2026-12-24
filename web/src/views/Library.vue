@@ -3,7 +3,7 @@
     <!-- 筛选栏 -->
     <div class="filter-bar">
       <div class="left">
-        <el-radio-group v-model="filters.type" @change="reload">
+        <el-radio-group v-model="filters.type" @change="reload" class="type-group">
           <el-radio-button value="">全部</el-radio-button>
           <el-radio-button value="video">视频</el-radio-button>
           <el-radio-button value="image">图片</el-radio-button>
@@ -311,21 +311,32 @@ onMounted(() => { loadMeta(); loadList(); });
 </script>
 
 <style scoped>
-.library { padding: 16px; }
-.filter-bar { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+.library { padding: 24px 32px; }
+.filter-bar { display: flex; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 22px; }
 .filter-bar .left, .filter-bar .right { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .w-140 { width: 140px; }
 .w-150 { width: 150px; }
 .w-160 { width: 160px; }
 .w-220 { width: 220px; }
 .w-full { width: 100%; }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px; }
-.empty { padding: 60px 0; }
-.pager { display: flex; justify-content: center; margin-top: 20px; }
 
-.detail { display: flex; gap: 16px; align-items: flex-start; }
-.player { flex: 0 0 auto; height: min(620px, 82vh); aspect-ratio: 9 / 16; background: #000; border-radius: 8px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
-.player-video, .player-img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; }
+/* 类型分段控件 */
+.type-group { background: rgba(118, 118, 128, 0.04); padding: 3px; border-radius: 12px; }
+.type-group :deep(.el-radio-button__inner) {
+  border: 1px solid transparent; background: transparent; box-shadow: none;
+  border-radius: 9px; color: #6e6e73; font-size: 13px; padding: 7px 14px;
+}
+.type-group :deep(.el-radio-button__original-radio:checked + .el-radio-button__inner) {
+  background: #fff; color: #0071e3; font-weight: 500; border-color: transparent; box-shadow: none;
+}
+
+.grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 20px; }
+.empty { padding: 60px 0; }
+.pager { display: flex; justify-content: center; margin-top: 22px; }
+
+.detail { display: flex; gap: 22px; align-items: flex-start; }
+.player { flex: 0 0 auto; height: min(620px, 82vh); aspect-ratio: 9 / 16; background: #000; border-radius: 18px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.player-video, .player-img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 18px; }
 .player-audio { width: 100%; }
 .placeholder-doc { color: #ccc; }
 .info { flex: 1; min-width: 250px; overflow: auto; font-size: 13px; }
@@ -333,11 +344,15 @@ onMounted(() => { loadMeta(); loadList(); });
 .info :deep(.el-form-item__label) { font-size: 13px; }
 .meta-form { margin-top: 10px; }
 .actions { display: flex; gap: 10px; margin: 12px 0; justify-content: center; }
-.comments { margin-top: 12px; border-top: 1px solid #ebedf0; padding-top: 10px; }
+.comments { margin-top: 12px; border-top: 1px solid rgba(0, 0, 0, 0.08); padding-top: 10px; }
 .cm-title { font-size: 14px; margin-bottom: 8px; }
-.cm-item { padding: 6px 0; border-bottom: 1px dashed #f0f1f2; }
+.cm-item { padding: 6px 0; border-bottom: 1px dashed rgba(0, 0, 0, 0.08); }
 .cm-author { font-weight: 600; font-size: 13px; }
-.cm-time { color: #86909c; font-size: 12px; margin-left: 8px; }
+.cm-time { color: #86868b; font-size: 12px; margin-left: 8px; }
 .cm-content { font-size: 13px; margin-top: 2px; }
 .cm-add { display: flex; gap: 8px; margin-top: 10px; }
+
+@media (max-width: 1200px) { .grid { grid-template-columns: repeat(4, 1fr); } }
+@media (max-width: 900px) { .grid { grid-template-columns: repeat(3, 1fr); } }
+@media (max-width: 640px) { .grid { grid-template-columns: repeat(2, 1fr); } }
 </style>

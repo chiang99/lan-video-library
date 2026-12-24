@@ -23,6 +23,9 @@ posters/
 web/dist/
 dist/
 
+# 本地样式预览草稿（不入库）
+preview/
+
 # 日志
 *.log
 logs/

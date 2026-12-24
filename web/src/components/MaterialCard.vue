@@ -122,24 +122,29 @@ function fmtDuration(sec) {
 
 <style scoped>
 .card {
-  background: #fff; border-radius: 10px; overflow: hidden; cursor: pointer;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08); transition: transform 0.15s, box-shadow 0.15s;
+  background: rgba(255, 255, 255, 0.82); border: 1px solid rgba(255, 255, 255, 0.6);
+  border-radius: 18px; overflow: hidden; cursor: pointer;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.06);
+  transition: transform 0.22s ease, box-shadow 0.22s ease;
 }
 
-.card:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12); }
-.cover { position: relative; aspect-ratio: 9 / 16; background: #e5e6eb; overflow: hidden; }
+.card:hover { transform: translateY(-4px); box-shadow: 0 4px 10px rgba(0, 0, 0, 0.08), 0 18px 40px rgba(0, 0, 0, 0.12); }
+.cover { position: relative; aspect-ratio: 9 / 16; background: #e5e5ea; overflow: hidden; }
 .thumb { width: 100%; height: 100%; object-fit: cover; display: block; }
 .placeholder { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: #9aa0a6; }
-.badge { position: absolute; font-size: 11px; padding: 2px 6px; border-radius: 4px; color: #fff; }
-.type-badge { left: 8px; top: 8px; background: rgba(0, 0, 0, 0.55); }
-.status-badge { right: 8px; top: 8px; }
-.status-badge.ok { background: #00b42a; }
-.status-badge.warn { background: #ff7d00; }
-.status-badge.bad { background: #f53f3f; }
-.duration { position: absolute; right: 8px; bottom: 8px; color: #fff; font-size: 12px; background: rgba(0,0,0,.5); padding: 1px 6px; border-radius: 4px; }
-.muted-badge { position: absolute; left: 8px; bottom: 8px; color: #fff; font-size: 11px; background: rgba(0,0,0,.55); padding: 1px 6px; border-radius: 4px; }
-.meta { padding: 10px 12px; }
-.title { font-size: 14px; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sub { display: flex; justify-content: space-between; font-size: 12px; color: #86909c; margin-top: 6px; }
-.tags { margin-top: 6px; display: flex; gap: 4px; flex-wrap: wrap; }
+.badge {
+  position: absolute; font-size: 11px; padding: 3px 8px; border-radius: 8px; color: #fff;
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+}
+.type-badge { left: 10px; top: 10px; background: rgba(0, 0, 0, 0.4); }
+.status-badge { right: 10px; top: 10px; }
+.status-badge.ok { background: #34c759; }
+.status-badge.warn { background: #ff9500; }
+.status-badge.bad { background: #ff3b30; }
+.duration { position: absolute; right: 10px; bottom: 10px; color: #fff; font-size: 12px; background: rgba(0, 0, 0, 0.45); padding: 2px 8px; border-radius: 8px; }
+.muted-badge { position: absolute; left: 10px; bottom: 10px; color: #fff; font-size: 11px; background: rgba(0, 0, 0, 0.55); padding: 2px 8px; border-radius: 8px; }
+.meta { padding: 13px 14px 15px; }
+.title { font-size: 14px; font-weight: 500; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sub { display: flex; justify-content: space-between; font-size: 12px; color: #86868b; margin-top: 6px; }
+.tags { margin-top: 8px; display: flex; gap: 5px; flex-wrap: wrap; }
 </style>

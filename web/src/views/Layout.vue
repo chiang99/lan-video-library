@@ -3,11 +3,11 @@
     <header class="topbar">
       <div class="left">
         <span class="logo">素材库</span>
-        <el-menu mode="horizontal" :ellipsis="false" :default-active="route.path" class="nav" router>
-          <el-menu-item index="/finals">成片库</el-menu-item>
-          <el-menu-item index="/materials">素材库</el-menu-item>
-          <el-menu-item v-if="user.role === 'admin'" index="/accounts">账号管理</el-menu-item>
-        </el-menu>
+        <nav class="nav">
+          <router-link to="/finals" class="nav-link" :class="{ active: route.path === '/finals' }">成片库</router-link>
+          <router-link to="/materials" class="nav-link" :class="{ active: route.path === '/materials' }">素材库</router-link>
+          <router-link v-if="user.role === 'admin'" to="/accounts" class="nav-link" :class="{ active: route.path === '/accounts' }">账号管理</router-link>
+        </nav>
       </div>
       <div class="right">
         <el-dropdown @command="onCommand">
@@ -144,14 +144,25 @@ async function changePassword() {
 <style scoped>
 .layout { height: 100%; display: flex; flex-direction: column; }
 .topbar {
-  height: 56px; background: #fff; border-bottom: 1px solid #ebedf0;
-  display: flex; align-items: center; justify-content: space-between; padding: 0 20px;
+  height: 56px;
+  background: rgba(251, 251, 253, 0.72);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+  display: flex; align-items: center; justify-content: space-between; padding: 0 32px;
 }
-.left { display: flex; align-items: center; gap: 24px; }
-.logo { font-size: 18px; font-weight: 700; color: #1f3a5f; }
-.nav { border-bottom: none; flex: 1; }
-.nav :deep(.el-menu-item) { border-bottom: none; }
+.left { display: flex; align-items: center; gap: 26px; }
+.logo { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; color: #1d1d1f; }
+.nav { display: flex; align-items: center; gap: 4px; }
+.nav-link {
+  display: flex; align-items: center; justify-content: center;
+  height: 40px; padding: 0 18px; border-radius: 999px;
+  color: #6e6e73; font-size: 14px; text-decoration: none;
+  transition: background 0.18s, color 0.18s, transform 0.18s;
+}
+.nav-link.active { background: #fff; color: #0071e3; font-weight: 600; transform: scale(1.04); }
+.nav-link:hover { color: #1d1d1f; }
 .right .user { display: flex; align-items: center; gap: 8px; cursor: pointer; }
-.uname { font-size: 14px; }
+.uname { font-size: 13px; color: #6e6e73; }
 .content { flex: 1; overflow: auto; }
 </style>
