@@ -4,9 +4,15 @@
       <div class="hero-glow glow-blue" />
       <div class="hero-glow glow-teal" />
       <div class="hero-inner">
-        <div class="eyebrow"><span class="live-dot" /> 局域网视频素材管理</div>
+        <div class="hero-topline">
+          <div class="eyebrow"><span class="live-dot" /> 局域网视频素材管理</div>
+          <time class="hero-date"><el-icon><Calendar /></el-icon>{{ daily.dateText || '正在获取日期…' }}<span v-if="daily.weekday"> · {{ daily.weekday }}</span></time>
+        </div>
         <h1>你好，{{ displayName }}。</h1>
-        <p>所有灵感与成片，都整齐地放在这里。<br class="mobile-break" />选择一个素材库，开始今天的工作。</p>
+        <div class="daily-words" aria-live="polite">
+          <p class="daily-quote">“{{ daily.quote.text }}”</p>
+          <div v-if="daily.quote.attribution" class="quote-from">—— {{ daily.quote.attribution }}</div>
+        </div>
         <div class="hero-meta">
           <span><el-icon><CircleCheckFilled /></el-icon> 服务运行中</span>
           <span><el-icon><Monitor /></el-icon> {{ hostname }}</span>
@@ -126,12 +132,17 @@ const hostname = ref('');
 const access = ref({ localUrl: '', lanUrls: [], apiPrefix: '/api', port: 8080 });
 const currentOrigin = window.location.origin;
 const lanUrls = computed(() => (access.value.lanUrls?.length ? access.value.lanUrls : [currentOrigin]));
+const daily = ref({
+  dateText: '', weekday: '',
+  quote: { text: '把平凡的日子，过成自己喜欢的样子。', attribution: '' },
+});
 
 async function loadHome() {
   const results = await Promise.allSettled([
     client.get('/materials/stats', { params: { library: 'final' }, silent: true }),
     client.get('/materials/stats', { params: { library: 'raw' }, silent: true }),
     client.get('/settings/access-info', { silent: true }),
+    client.get('/settings/daily-greeting', { silent: true }),
   ]);
   if (results[0].status === 'fulfilled') finalCount.value = results[0].value.total || 0;
   if (results[1].status === 'fulfilled') rawCount.value = results[1].value.total || 0;
@@ -139,6 +150,9 @@ async function loadHome() {
     access.value = results[2].value;
     hostname.value = results[2].value.hostname || '';
     setSiteName(results[2].value.siteName);
+  }
+  if (results[3].status === 'fulfilled' && results[3].value.quote?.text) {
+    daily.value = results[3].value;
   }
 }
 
@@ -191,10 +205,14 @@ onMounted(loadHome);
 .glow-teal { width: 220px; height: 220px; right: 140px; bottom: -165px; background: radial-gradient(circle, rgba(0,199,190,.11), transparent 68%); }
 .eyebrow { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 600; letter-spacing: .03em; color: #0071e3; }
 .live-dot { width: 7px; height: 7px; border-radius: 50%; background: #30d158; box-shadow: 0 0 0 4px rgba(48,209,88,.12); }
-h1 { margin: 12px 0 9px; font-size: clamp(30px, 3.1vw, 42px); line-height: 1.15; letter-spacing: -.035em; font-weight: 700; color: var(--app-text); }
-.hero-inner > p { margin: 0; font-size: 16px; line-height: 1.65; color: var(--app-text-2); letter-spacing: -.01em; }
-.mobile-break { display: none; }
-.hero-meta { display: flex; align-items: center; gap: 18px; margin-top: 18px; font-size: 12px; color: var(--app-text-3); }
+.hero-topline { display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+.hero-date { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; font-size: 12.5px; font-weight: 500; color: var(--app-text-2); font-variant-numeric: tabular-nums; }
+.hero-date .el-icon { color: #0071e3; font-size: 15px; }
+h1 { margin: 12px 0 10px; font-size: clamp(30px, 3.1vw, 42px); line-height: 1.15; letter-spacing: -.035em; font-weight: 700; color: var(--app-text); }
+.daily-words { max-width: 800px; min-height: 45px; }
+.daily-quote { margin: 0; font-size: 15.5px; line-height: 1.65; color: var(--app-text-2); letter-spacing: -.01em; }
+.quote-from { margin-top: 3px; font-size: 11.5px; line-height: 1.5; color: var(--app-text-3); }
+.hero-meta { display: flex; align-items: center; gap: 18px; margin-top: 15px; font-size: 12px; color: var(--app-text-3); }
 .hero-meta span { display: inline-flex; align-items: center; gap: 5px; }
 .hero-meta span:first-child { color: #248a3d; }
 .home-content { max-width: 1120px; margin: 0 auto; }
@@ -259,9 +277,11 @@ h1 { margin: 12px 0 9px; font-size: clamp(30px, 3.1vw, 42px); line-height: 1.15;
 @media (max-width: 768px) {
   .home-page { padding: 16px 14px 20px; }
   .hero { padding: 26px 22px; margin-bottom: 14px; border-radius: 22px; }
-  h1 { margin-top: 11px; font-size: 30px; }
-  .hero-inner > p { font-size: 14px; line-height: 1.65; }
-  .mobile-break { display: block; }
+  .hero-topline { flex-direction: column; align-items: flex-start; gap: 9px; }
+  .hero-date { font-size: 11.5px; }
+  h1 { margin-top: 13px; font-size: 30px; }
+  .daily-quote { font-size: 14px; line-height: 1.65; }
+  .quote-from { font-size: 11px; }
   .hero-meta { margin-top: 15px; gap: 12px; font-size: 11px; flex-wrap: wrap; }
   .library-grid { gap: 10px; }
   .library-card { min-height: 184px; padding: 18px 16px 16px; border-radius: 20px; }

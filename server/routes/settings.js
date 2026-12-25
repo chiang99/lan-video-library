@@ -5,6 +5,7 @@ const config = require('../config');
 const { authenticate, requireAdmin } = require('../lib/auth');
 const settingsStore = require('../lib/settings');
 const filterOptions = require('../lib/filterOptions');
+const { getDailyGreeting } = require('../lib/dailyGreeting');
 const { toolStatus } = require('../lib/media');
 
 const router = express.Router();
@@ -40,6 +41,15 @@ router.get('/access-info', authenticate, (req, res) => {
     apiPrefix: config.apiPrefix,
     siteName: settingsStore.getAll().siteName || '片库',
   });
+});
+
+// 欢迎首页：网络日期与每日一句（同一日期全站共用一条）
+router.get('/daily-greeting', authenticate, async (req, res) => {
+  try {
+    res.json(await getDailyGreeting());
+  } catch (e) {
+    res.status(500).json({ message: '暂时无法获取每日问候' });
+  }
 });
 
 // 查看当前目录设置（登录即可读，便于页面展示）
