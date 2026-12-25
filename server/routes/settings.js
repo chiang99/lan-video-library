@@ -38,6 +38,7 @@ router.get('/access-info', authenticate, (req, res) => {
     port: config.port,
     hostname: os.hostname(),
     apiPrefix: config.apiPrefix,
+    siteName: settingsStore.getAll().siteName || '片库',
   });
 });
 
@@ -48,6 +49,7 @@ router.get('/', authenticate, (req, res) => {
     finalRoot: stored.finalRoot || config.finalRoots.join(';'),
     rawRoot: stored.rawRoot || config.rawRoots.join(';'),
     uploadDir: stored.uploadDir || 'data/uploads',
+    siteName: stored.siteName || '片库',
     finalRoots: config.finalRoots,
     rawRoots: config.rawRoots,
     tools: toolStatus(),
@@ -57,13 +59,20 @@ router.get('/', authenticate, (req, res) => {
 // 保存目录设置（仅管理员）
 router.put('/', authenticate, requireAdmin, (req, res) => {
   const { finalRoot, rawRoot, uploadDir } = req.body || {};
+  const stored = settingsStore.getAll();
+  const siteName = req.body?.siteName === undefined
+    ? (stored.siteName || '片库')
+    : String(req.body.siteName || '').trim();
+  if (!siteName || Array.from(siteName).length > 12) {
+    return res.status(400).json({ message: '片库名称需为 1–12 个字符' });
+  }
   const missing = [];
   for (const dir of [...config.parseList(finalRoot || ''), ...config.parseList(rawRoot || '')]) {
     if (dir && !fs.existsSync(dir)) missing.push(dir);
   }
   config.applyRoots({ finalRoot, rawRoot, uploadDir });
-  settingsStore.save({ finalRoot, rawRoot, uploadDir });
-  res.json({ message: '目录设置已保存', missing, finalRoots: config.finalRoots, rawRoots: config.rawRoots });
+  settingsStore.save({ finalRoot, rawRoot, uploadDir, siteName });
+  res.json({ message: '系统设置已保存', siteName, missing, finalRoots: config.finalRoots, rawRoots: config.rawRoots });
 });
 
 // ---------- 状态筛选设置 ----------

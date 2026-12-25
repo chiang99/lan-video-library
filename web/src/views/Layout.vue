@@ -2,7 +2,7 @@
   <div class="layout">
     <header class="topbar">
       <div class="left">
-        <router-link to="/home" class="brand" title="返回片库首页">
+        <router-link to="/home" class="brand" :title="`返回${siteState.name}首页`">
           <span class="logo-mark" aria-hidden="true">
             <svg viewBox="0 0 32 32" width="26" height="26">
               <defs>
@@ -15,7 +15,7 @@
               <path d="M13 9.6 L23 16 L13 22.4 Z" fill="#fff" />
             </svg>
           </span>
-          <span class="logo">片库</span>
+          <span class="logo">{{ siteState.name }}</span>
         </router-link>
         <nav class="nav">
           <router-link to="/finals" class="nav-link" :class="{ active: route.path === '/finals' }">成片库</router-link>
@@ -32,7 +32,7 @@
           </span>
           <template #dropdown>
             <el-dropdown-menu>
-              <el-dropdown-item v-if="user.role === 'admin'" command="settings">目录设置</el-dropdown-item>
+              <el-dropdown-item v-if="user.role === 'admin'" command="settings">系统设置</el-dropdown-item>
               <el-dropdown-item command="filterSettings">筛选设置</el-dropdown-item>
               <el-dropdown-item command="password">修改密码</el-dropdown-item>
               <el-dropdown-item command="logout" divided>退出登录</el-dropdown-item>
@@ -82,11 +82,16 @@
       </template>
     </el-dialog>
 
-    <el-dialog v-model="settingsDialog" title="目录设置" :width="isMobile ? '94vw' : '480px'">
-      <el-alert type="info" :closable="false" show-icon style="margin-bottom: 12px">
-        多个目录用英文分号 ; 分隔；保存后自动重新扫描全部目录。
-      </el-alert>
+    <el-dialog v-model="settingsDialog" title="系统设置" :width="isMobile ? '94vw' : '480px'">
       <el-form :model="settingsForm" :label-width="isMobile ? 'auto' : '100px'" :label-position="isMobile ? 'top' : 'right'">
+        <el-form-item label="片库名称">
+          <el-input v-model="settingsForm.siteName" maxlength="12" show-word-limit placeholder="片库" @keyup.enter="saveSettings" />
+          <div class="settings-help">显示在页面左上角、首页和浏览器标题中，保存后所有账号生效。</div>
+        </el-form-item>
+        <el-divider class="settings-divider" />
+        <el-alert type="info" :closable="false" show-icon class="settings-alert">
+          多个目录用英文分号 ; 分隔；保存后自动重新扫描全部目录。
+        </el-alert>
         <el-form-item label="成片库目录">
           <el-input v-model="settingsForm.finalRoot" placeholder="如 G:\达人视频ai修改英文版" />
         </el-form-item>
@@ -99,7 +104,7 @@
       </el-form>
       <template #footer>
         <el-button @click="settingsDialog = false">取消</el-button>
-        <el-button type="primary" :loading="settingsLoading" @click="saveSettings">保存并扫描</el-button>
+        <el-button type="primary" :loading="settingsLoading" @click="saveSettings">保存</el-button>
       </template>
     </el-dialog>
 
@@ -213,6 +218,7 @@ import {
   loadFilterLists,
   saveFilterList,
 } from '../utils/filterLists';
+import { applySiteTitle, setSiteName, siteState } from '../utils/site';
 
 const route = useRoute();
 const router = useRouter();
@@ -236,13 +242,14 @@ const pwdForm = reactive({ oldPassword: '', newPassword: '' });
 
 const settingsDialog = ref(false);
 const settingsLoading = ref(false);
-const settingsForm = reactive({ finalRoot: '', rawRoot: '', uploadDir: 'data/uploads' });
+const settingsForm = reactive({ siteName: '片库', finalRoot: '', rawRoot: '', uploadDir: 'data/uploads' });
 const tools = ref(null);
 
 async function loadTools() {
   try {
     const s = await client.get('/settings');
     tools.value = s.tools || null;
+    setSiteName(s.siteName);
   } catch {
     tools.value = null;
   }
@@ -364,6 +371,7 @@ async function openSettings() {
   settingsDialog.value = true;
   try {
     const s = await client.get('/settings');
+    settingsForm.siteName = s.siteName || '片库';
     settingsForm.finalRoot = s.finalRoot || '';
     settingsForm.rawRoot = s.rawRoot || '';
     settingsForm.uploadDir = s.uploadDir || 'data/uploads';
@@ -374,13 +382,20 @@ async function openSettings() {
 }
 
 async function saveSettings() {
+  const siteName = settingsForm.siteName.trim();
+  if (!siteName || Array.from(siteName).length > 12) {
+    ElMessage.warning('片库名称需为 1–12 个字符');
+    return;
+  }
   settingsLoading.value = true;
   try {
-    const res = await client.put('/settings', settingsForm);
+    const res = await client.put('/settings', { ...settingsForm, siteName });
+    setSiteName(res.siteName || siteName);
+    applySiteTitle(route);
     if (res.missing?.length) {
       ElMessage.warning(`目录不存在：${res.missing.join('、')}`);
     } else {
-      ElMessage.success('目录设置已保存，正在重新扫描');
+      ElMessage.success('系统设置已保存，正在重新扫描');
     }
     await client.post('/materials/scan', {});
     settingsDialog.value = false;
@@ -440,6 +455,11 @@ async function changePassword() {
 .uname { font-size: 13px; color: var(--app-text-2); }
 .tool-alert { margin: 12px 32px 0; border-radius: 14px; flex-shrink: 0; }
 .content { flex: 1; overflow: auto; }
+
+/* 系统设置 */
+.settings-help { margin-top: 6px; font-size: 11.5px; line-height: 1.55; color: var(--app-text-3); }
+.settings-divider { margin: 8px 0 18px; }
+.settings-alert { margin-bottom: 16px; }
 
 /* 筛选设置弹窗 */
 .fs-tabs {

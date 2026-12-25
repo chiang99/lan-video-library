@@ -1,4 +1,5 @@
 import { createRouter, createWebHashHistory } from 'vue-router';
+import { applySiteTitle } from '../utils/site';
 
 const routes = [
   { path: '/login', name: 'login', component: () => import('../views/Login.vue'), meta: { title: '登录' } },
@@ -26,8 +27,7 @@ router.beforeEach((to) => {
 });
 
 router.afterEach((to) => {
-  const t = to.meta?.title;
-  document.title = t && to.name !== 'login' ? `${t} · 片库` : '片库 · 局域网视频素材管理';
+  applySiteTitle(to);
 });
 
 export default router;

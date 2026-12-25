@@ -14,7 +14,7 @@
             <path d="M13 9.6 L23 16 L13 22.4 Z" fill="#fff" />
           </svg>
         </span>
-        <div class="logo">片库</div>
+        <div class="logo">{{ siteState.name }}</div>
         <div class="sub">局域网视频素材管理与预览</div>
       </div>
       <el-form ref="formRef" :model="form" :rules="rules" @submit.prevent="onLogin">
@@ -35,6 +35,7 @@ import { ref, reactive, onMounted, nextTick } from 'vue';
 import { useRouter } from 'vue-router';
 import { User, Lock } from '@element-plus/icons-vue';
 import client from '../api/client';
+import { siteState } from '../utils/site';
 
 const router = useRouter();
 const formRef = ref();

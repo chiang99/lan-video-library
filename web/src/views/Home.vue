@@ -48,7 +48,7 @@
           <div class="section-heading">
             <span class="section-icon access-icon"><el-icon><Link /></el-icon></span>
             <div>
-              <h2>访问片库</h2>
+              <h2>访问{{ siteState.name }}</h2>
               <p>同一局域网下，电脑和手机都可以使用</p>
             </div>
           </div>
@@ -105,7 +105,7 @@
       </section>
 
       <footer class="home-footer">
-        <span>片库 · 局域网视频素材管理</span>
+        <span>{{ siteState.name }} · 局域网视频素材管理</span>
         <span>API {{ access.apiPrefix || '/api' }} · 端口 {{ access.port || 8080 }}</span>
       </footer>
     </div>
@@ -116,6 +116,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import client from '../api/client';
+import { setSiteName, siteState } from '../utils/site';
 
 const user = JSON.parse(localStorage.getItem('user') || '{}');
 const displayName = computed(() => user.displayName || user.username || '欢迎回来');
@@ -137,6 +138,7 @@ async function loadHome() {
   if (results[2].status === 'fulfilled') {
     access.value = results[2].value;
     hostname.value = results[2].value.hostname || '';
+    setSiteName(results[2].value.siteName);
   }
 }
 
