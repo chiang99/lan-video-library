@@ -295,3 +295,7 @@ body {
   .el-form-item__label { font-size: 13px; }
   .el-overlay-dialog { padding: 0; }
 }
+
+/* 状态下拉：选项较多时放宽最大高度，避免「★ 收藏」等选项被折叠进滚动 */
+.status-dropdown .el-select-dropdown__wrap { max-height: 440px; }
+.status-dropdown .el-select-dropdown__item { padding: 0 14px; }

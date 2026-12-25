@@ -3,6 +3,7 @@ const fs = require('fs');
 const config = require('../config');
 const { authenticate, requireAdmin } = require('../lib/auth');
 const settingsStore = require('../lib/settings');
+const filterOptions = require('../lib/filterOptions');
 const { toolStatus } = require('../lib/media');
 
 const router = express.Router();
@@ -30,6 +31,28 @@ router.put('/', authenticate, requireAdmin, (req, res) => {
   config.applyRoots({ finalRoot, rawRoot, uploadDir });
   settingsStore.save({ finalRoot, rawRoot, uploadDir });
   res.json({ message: '目录设置已保存', missing, finalRoots: config.finalRoots, rawRoots: config.rawRoots });
+});
+
+// ---------- 状态筛选设置 ----------
+// 当前账号可见的状态筛选项定义 + 本人偏好（排序/隐藏）
+router.get('/status-filters', authenticate, (req, res) => {
+  res.json(filterOptions.getState(req.user));
+});
+
+// 修改“有哪些状态筛选项”（全局，仅管理员）
+router.put('/status-filters/options', authenticate, requireAdmin, (req, res) => {
+  try {
+    const options = filterOptions.saveOptions(req.body?.options);
+    res.json({ message: '状态筛选项已保存', options });
+  } catch (e) {
+    res.status(e.status || 400).json({ message: e.message || '保存失败' });
+  }
+});
+
+// 保存本账号自己的显示与排序偏好（所有账号各自保存）
+router.put('/status-filters/prefs', authenticate, (req, res) => {
+  const prefs = filterOptions.savePrefs(req.user.id, req.body || {});
+  res.json({ message: '筛选偏好已保存', prefs, options: filterOptions.getOptions() });
 });
 
 module.exports = router;

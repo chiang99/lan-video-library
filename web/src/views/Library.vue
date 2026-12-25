@@ -23,22 +23,6 @@
       </div>
     </div>
 
-    <!-- 统计概览条 -->
-    <div class="stats-bar">
-      <button
-        v-for="st in statItems"
-        :key="st.key"
-        type="button"
-        class="stat-chip"
-        :class="[st.tone ? 'tone-' + st.tone : '', { active: st.active }]"
-        @click="st.onClick"
-      >
-        <span v-if="st.tone" class="stat-dot"></span>
-        <span class="stat-label">{{ st.label }}</span>
-        <span class="stat-num">{{ st.count }}</span>
-      </button>
-    </div>
-
     <!-- 筛选栏 -->
     <div class="filter-bar">
       <div class="left">
@@ -55,8 +39,16 @@
         <el-select v-model="filters.brand" placeholder="品牌" clearable filterable allow-create default-first-option class="w-140" @change="reload">
           <el-option v-for="b in meta.brands" :key="b" :label="b" :value="b" />
         </el-select>
-        <el-select v-model="filters.status" placeholder="状态" multiple collapse-tags collapse-tags-tooltip clearable class="w-170" @change="reload">
-          <el-option v-for="s in meta.statuses" :key="s" :label="s" :value="s" />
+        <el-select v-model="statusSelectValue" placeholder="状态" class="w-190 status-filter" popper-class="status-dropdown" @change="onStatusSelectChange">
+          <el-option label="全部" value="">
+            <span class="sf-opt"><span class="sf-label">全部</span><span class="sf-count">{{ stats.total || 0 }}</span></span>
+          </el-option>
+          <el-option v-for="o in statusOptions" :key="o.key" :label="o.label" :value="o.key">
+            <span class="sf-opt"><span class="sf-label">{{ o.label }}</span><span class="sf-count">{{ o.count }}</span></span>
+          </el-option>
+          <el-option label="★ 收藏" value="__fav__">
+            <span class="sf-opt"><span class="sf-label">★ 收藏</span><span class="sf-count">{{ stats.favorite || 0 }}</span></span>
+          </el-option>
         </el-select>
         <el-select v-model="filters.tag" placeholder="标签" multiple collapse-tags collapse-tags-tooltip clearable filterable allow-create default-first-option class="w-160" @change="reload">
           <el-option v-for="t in meta.tags" :key="t" :label="t" :value="t" />
@@ -422,9 +414,17 @@
               </el-select>
             </div>
             <div class="sheet-field span2">
-              <label>状态（可多选）</label>
-              <el-select v-model="filters.status" placeholder="全部" multiple collapse-tags collapse-tags-tooltip clearable class="w-full" @change="reload">
-                <el-option v-for="s in meta.statuses" :key="s" :label="s" :value="s" />
+              <label>状态</label>
+              <el-select v-model="statusSelectValue" placeholder="全部" class="w-full status-filter" popper-class="status-dropdown" @change="onStatusSelectChange">
+                <el-option label="全部" value="">
+                  <span class="sf-opt"><span class="sf-label">全部</span><span class="sf-count">{{ stats.total || 0 }}</span></span>
+                </el-option>
+                <el-option v-for="o in statusOptions" :key="o.key" :label="o.label" :value="o.key">
+                  <span class="sf-opt"><span class="sf-label">{{ o.label }}</span><span class="sf-count">{{ o.count }}</span></span>
+                </el-option>
+                <el-option label="★ 收藏" value="__fav__">
+                  <span class="sf-opt"><span class="sf-label">★ 收藏</span><span class="sf-count">{{ stats.favorite || 0 }}</span></span>
+                </el-option>
               </el-select>
             </div>
             <div class="sheet-field span2">
@@ -488,6 +488,7 @@ import client from '../api/client';
 import MaterialCard from '../components/MaterialCard.vue';
 import { useIsMobile } from '../composables/useMobile';
 import { STATUS_LIST, statusTone } from '../utils/status';
+import { loadStatusFilters, orderedVisibleOptions, statusFilterState } from '../utils/statusFilters';
 import { fmtDuration, fmtRelative } from '../utils/format';
 
 const route = useRoute();
@@ -508,7 +509,7 @@ const pageTitle = computed(() => route.meta.title || '素材库');
 
 const filters = reactive({
   type: '', library: route.meta.library || '', category: '', brand: '',
-  status: [], tag: [], search: '', sort: 'newest', favorite: false,
+  statusKey: '', tag: [], search: '', sort: 'newest', favorite: false,
 });
 const meta = ref({ categories: [], brands: [], statuses: STATUS_LIST, authors: [], tags: [] });
 const stats = ref({ total: 0, favorite: 0, groups: {} });
@@ -606,30 +607,44 @@ async function batchDelete() {
   runBatch('delete', '');
 }
 
-// ---------- 统计概览 ----------
-const rejectStatuses = computed(() => {
-  const all = meta.value.statuses?.length ? meta.value.statuses : STATUS_LIST;
-  return all.filter((s) => s.includes('驳回'));
+// ---------- 状态筛选下拉（选项来自「筛选设置」，带数量） ----------
+const statusOptions = computed(() => {
+  const by = stats.value.byStatus || {};
+  return orderedVisibleOptions().map((o) => ({
+    ...o,
+    count: o.statuses.reduce((sum, s) => sum + (by[s] || 0), 0),
+  }));
 });
-const statItems = computed(() => {
-  const g = stats.value.groups || {};
-  const cur = filters.status;
-  const isStatus = (arr) => cur.length === arr.length && arr.every((s) => cur.includes(s));
-  const toggleStatus = (arr) => {
-    filters.status = isStatus(arr) ? [] : [...arr];
+const activeStatusOption = computed(() => statusOptions.value.find((o) => o.key === filters.statusKey) || null);
+const activeStatuses = computed(() => (activeStatusOption.value ? activeStatusOption.value.statuses : []));
+const statusSelectValue = computed({
+  get() {
+    if (filters.favorite) return '__fav__';
+    return filters.statusKey;
+  },
+  set(v) {
+    if (v === '__fav__') {
+      filters.favorite = true;
+      filters.statusKey = '';
+      return;
+    }
     filters.favorite = false;
-    reload();
-  };
-  return [
-    { key: 'all', label: '全部', count: stats.value.total || 0, active: !filters.favorite && cur.length === 0, onClick: () => { filters.favorite = false; filters.status = []; reload(); } },
-    { key: 'pending', tone: 'pending', label: '待审核', count: g.pending || 0, active: isStatus(['待审核']), onClick: () => toggleStatus(['待审核']) },
-    { key: 'ready', tone: 'ready', label: '待上线', count: g.ready || 0, active: isStatus(['审核通过-待上线']), onClick: () => toggleStatus(['审核通过-待上线']) },
-    { key: 'online', tone: 'online', label: '已上线', count: g.online || 0, active: isStatus(['已上线']), onClick: () => toggleStatus(['已上线']) },
-    { key: 'rejected', tone: 'rejected', label: '驳回', count: g.rejected || 0, active: cur.length > 0 && cur.every((s) => s.includes('驳回')), onClick: () => toggleStatus(rejectStatuses.value) },
-    { key: 'hot', tone: 'hot', label: '爆量', count: g.hot || 0, active: isStatus(['爆量了']), onClick: () => toggleStatus(['爆量了']) },
-    { key: 'fav', label: '★ 收藏', count: stats.value.favorite || 0, active: filters.favorite, onClick: () => { filters.favorite = !filters.favorite; if (filters.favorite) filters.status = []; reload(); } },
-  ];
+    filters.statusKey = v || '';
+  },
 });
+function onStatusSelectChange() {
+  reload();
+}
+// 偏好变更导致当前选中的筛选项被隐藏/删除时，回退到「全部」
+watch(
+  () => statusOptions.value.map((o) => o.key).join(','),
+  () => {
+    if (filters.statusKey && !statusOptions.value.some((o) => o.key === filters.statusKey)) {
+      filters.statusKey = '';
+      reload();
+    }
+  }
+);
 
 // ---------- 筛选 chips ----------
 const chips = computed(() => {
@@ -637,11 +652,9 @@ const chips = computed(() => {
   if (filters.type) out.push({ key: 'type', label: `类型：${typeLabel(filters.type)}`, rm: () => { filters.type = ''; reload(); } });
   if (filters.category) out.push({ key: 'category', label: `类目：${filters.category}`, rm: () => { filters.category = ''; reload(); } });
   if (filters.brand) out.push({ key: 'brand', label: `品牌：${filters.brand}`, rm: () => { filters.brand = ''; reload(); } });
-  const st = filters.status;
-  if (st.length) {
-    const allRej = st.every((s) => s.includes('驳回'));
-    const text = allRej ? '驳回' : `${st.slice(0, 2).join('、')}${st.length > 2 ? ` +${st.length - 2}` : ''}`;
-    out.push({ key: 'status', label: `状态：${text}`, rm: () => { filters.status = []; reload(); } });
+  if (filters.statusKey) {
+    const o = activeStatusOption.value;
+    out.push({ key: 'status', label: `状态：${o ? o.label : filters.statusKey}`, rm: () => { filters.statusKey = ''; reload(); } });
   }
   if (filters.tag.length) out.push({ key: 'tag', label: `标签：${filters.tag.join('、')}`, rm: () => { filters.tag = []; reload(); } });
   if (filters.favorite) out.push({ key: 'fav', label: '★ 仅看收藏', rm: () => { filters.favorite = false; reload(); } });
@@ -660,7 +673,7 @@ function resetAll() {
   filters.type = '';
   filters.category = '';
   filters.brand = '';
-  filters.status = [];
+  filters.statusKey = '';
   filters.tag = [];
   filters.favorite = false;
   filters.search = '';
@@ -700,11 +713,19 @@ function applyQueryToFilters(q) {
   filters.type = q.type || '';
   filters.category = q.category || '';
   filters.brand = q.brand || '';
-  filters.status = q.status ? q.status.split(',').filter(Boolean) : [];
+  // 新链接用 sf=<筛选项key>；兼容旧的 status=<真实状态列表> 链接
+  filters.statusKey = '';
+  if (q.sf) {
+    filters.statusKey = q.sf;
+  } else if (q.status) {
+    const want = q.status.split(',').filter(Boolean).sort().join(',');
+    const hit = statusFilterState.options.find((o) => [...o.statuses].sort().join(',') === want);
+    if (hit) filters.statusKey = hit.key;
+  }
   filters.tag = q.tag ? q.tag.split(',').filter(Boolean) : [];
   filters.search = q.q || '';
   filters.sort = SORT_OPTIONS.some((o) => o.value === q.sort) ? q.sort : 'newest';
-  filters.favorite = q.fav === '1';
+  filters.favorite = q.fav === '1' && !filters.statusKey;
   page.value = isMobile.value ? 1 : Math.max(1, Number(q.page) || 1);
   listStartPage.value = page.value;
 }
@@ -714,7 +735,7 @@ function syncQuery() {
   if (filters.type) q.type = filters.type;
   if (filters.category) q.category = filters.category;
   if (filters.brand) q.brand = filters.brand;
-  if (filters.status.length) q.status = filters.status.join(',');
+  if (filters.statusKey && !filters.favorite) q.sf = filters.statusKey;
   if (filters.tag.length) q.tag = filters.tag.join(',');
   if (filters.search) q.q = filters.search;
   if (filters.sort !== 'newest') q.sort = filters.sort;
@@ -731,7 +752,7 @@ function buildParams() {
     library: filters.library,
     category: filters.category,
     brand: filters.brand,
-    status: filters.status.join(','),
+    status: activeStatuses.value.join(','),
     tag: filters.tag.join(','),
     search: filters.search,
     sort: filters.sort,
@@ -1230,7 +1251,7 @@ async function onCardStatus({ item, status }) {
     if (before === savedSnapshot.value) savedSnapshot.value = snapshot(detail.value);
   }
   loadStats();
-  if (filters.status.length) reload();
+  if (filters.statusKey) reload();
 }
 
 // ---------- 回收站 ----------
@@ -1278,6 +1299,7 @@ onMounted(() => {
   window.addEventListener('keydown', onDetailKeydown);
   loadMeta();
   loadStats();
+  loadStatusFilters();
   loading.value = true;
   fetchPage(page.value || 1, false).finally(() => { loading.value = false; });
 });
@@ -1304,32 +1326,21 @@ onBeforeUnmount(() => {
 }
 .view-toggle button.on { background: var(--app-card); color: #0071e3; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12); }
 
-/* 统计概览条 */
-.stats-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
-.stat-chip {
-  display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 13px;
-  border-radius: 999px; border: 1px solid var(--app-sep); background: var(--app-card);
-  color: var(--app-text-2); font-size: 13px; cursor: pointer;
-  transition: background 0.18s, color 0.18s, border-color 0.18s, transform 0.12s, box-shadow 0.18s;
-}
-.stat-chip:hover { border-color: transparent; background: var(--app-fill); color: var(--app-text); }
-.stat-chip:active { transform: scale(0.96); }
-.stat-dot { width: 8px; height: 8px; border-radius: 999px; background: var(--tone, #8e8e93); }
-.stat-chip.tone-hot .stat-dot { background: linear-gradient(135deg, #ffd60a, #ff9f0a); }
-.stat-num { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--app-text); }
-.stat-chip.active { background: #0071e3; border-color: #0071e3; color: #fff; box-shadow: 0 6px 16px rgba(0, 113, 227, 0.28); }
-.stat-chip.active .stat-num { color: #fff; }
-.stat-chip.active .stat-dot { background: rgba(255, 255, 255, 0.92); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.06); }
-.stat-chip.active:hover { background: #0077ed; color: #fff; }
-
 /* 筛选栏 */
 .filter-bar { display: flex; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 12px; }
 .filter-bar .left, .filter-bar .right { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .w-140 { width: 140px; }
 .w-160 { width: 160px; }
 .w-170 { width: 180px; }
+.w-190 { width: 190px; }
 .w-240 { width: 250px; }
 .w-full { width: 100%; }
+
+/* 状态下拉：选项文字左、数量右 */
+.sf-opt { display: flex; align-items: center; justify-content: space-between; gap: 20px; width: 100%; }
+.sf-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sf-count { flex-shrink: 0; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--app-text-3); }
+.status-filter :deep(.el-select-dropdown__item .sf-opt) { width: 100%; }
 
 /* 类型分段控件 */
 .type-group { background: var(--app-fill); padding: 3px; border-radius: 12px; }
@@ -1559,11 +1570,6 @@ onBeforeUnmount(() => {
   .lib-head { margin-bottom: 10px; }
   .lib-title { font-size: 19px; }
   .head-btn { padding: 6px 8px; }
-
-  /* 统计条横向滚动 */
-  .stats-bar { flex-wrap: nowrap; overflow-x: auto; margin: 0 -12px 10px; padding: 2px 12px 4px; scrollbar-width: none; }
-  .stats-bar::-webkit-scrollbar { display: none; }
-  .stat-chip { flex: 0 0 auto; height: 32px; padding: 0 11px; font-size: 12.5px; }
 
   /* 筛选栏：只保留类型分段 + 搜索 + 筛选入口，其余下拉收进底部面板 */
   .filter-bar { flex-direction: column; align-items: stretch; gap: 8px; margin-bottom: 10px; }

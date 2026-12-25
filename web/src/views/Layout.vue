@@ -33,6 +33,7 @@
           <template #dropdown>
             <el-dropdown-menu>
               <el-dropdown-item v-if="user.role === 'admin'" command="settings">目录设置</el-dropdown-item>
+              <el-dropdown-item command="filterSettings">筛选设置</el-dropdown-item>
               <el-dropdown-item command="password">修改密码</el-dropdown-item>
               <el-dropdown-item command="logout" divided>退出登录</el-dropdown-item>
             </el-dropdown-menu>
@@ -101,6 +102,48 @@
         <el-button type="primary" :loading="settingsLoading" @click="saveSettings">保存并扫描</el-button>
       </template>
     </el-dialog>
+
+    <!-- 筛选设置：管理员维护有哪些状态筛选项，所有账号各自保存显示与排序 -->
+    <el-dialog v-model="filterDialog" title="筛选设置" :width="isMobile ? '94vw' : '560px'">
+      <div class="fs-tip">
+        <template v-if="statusFilterState.isAdmin">设置主页「状态」下拉框里有哪些筛选项。名称与对应状态全局生效；显示与排序按当前账号保存。</template>
+        <template v-else>勾选要在主页「状态」下拉框里显示的筛选项，并可调整顺序；仅对当前账号生效。</template>
+      </div>
+      <div class="fs-list">
+        <div v-for="(it, i) in filterForm.items" :key="it.key" class="fs-row" :class="{ off: !it.visible }">
+          <div class="fs-row-top">
+            <el-checkbox v-model="it.visible" title="在状态下拉框中显示" />
+            <el-input
+              v-if="statusFilterState.isAdmin"
+              v-model="it.label"
+              size="small"
+              maxlength="20"
+              placeholder="显示名称"
+              class="fs-label-input"
+            />
+            <span v-else class="fs-label">{{ it.label }}</span>
+            <div class="fs-ops">
+              <button type="button" :disabled="i === 0" title="上移" @click="moveFilterItem(i, -1)"><el-icon><ArrowUp /></el-icon></button>
+              <button type="button" :disabled="i === filterForm.items.length - 1" title="下移" @click="moveFilterItem(i, 1)"><el-icon><ArrowDown /></el-icon></button>
+              <button v-if="statusFilterState.isAdmin && filterForm.items.length > 1" type="button" class="danger" title="删除" @click="removeFilterItem(i)"><el-icon><Delete /></el-icon></button>
+            </div>
+          </div>
+          <div v-if="statusFilterState.isAdmin" class="fs-statuses">
+            <el-select v-model="it.statuses" multiple collapse-tags collapse-tags-tooltip placeholder="对应哪些状态（可多选）" size="small" style="width: 100%">
+              <el-option v-for="s in statusFilterState.systemStatuses" :key="s" :label="s" :value="s" />
+            </el-select>
+          </div>
+          <div v-else class="fs-statuses-text">{{ it.statuses.join(' / ') }}</div>
+        </div>
+      </div>
+      <el-button v-if="statusFilterState.isAdmin" class="fs-add" size="small" @click="addFilterItem">
+        <el-icon><Plus /></el-icon> 添加筛选项
+      </el-button>
+      <template #footer>
+        <el-button @click="filterDialog = false">取消</el-button>
+        <el-button type="primary" :loading="filterSaving" @click="saveFilterSettings">保存</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -110,6 +153,12 @@ import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import client from '../api/client';
 import { useIsMobile } from '../composables/useMobile';
+import {
+  loadStatusFilters,
+  saveStatusFilterOptions,
+  saveStatusFilterPrefs,
+  statusFilterState,
+} from '../utils/statusFilters';
 
 const route = useRoute();
 const router = useRouter();
@@ -155,6 +204,69 @@ function onCommand(cmd) {
     pwdDialog.value = true;
   } else if (cmd === 'settings') {
     openSettings();
+  } else if (cmd === 'filterSettings') {
+    openFilterSettings();
+  }
+}
+
+// ---------- 筛选设置 ----------
+const filterDialog = ref(false);
+const filterSaving = ref(false);
+const filterForm = reactive({ items: [] });
+
+async function openFilterSettings() {
+  await loadStatusFilters(true);
+  const opts = statusFilterState.options || [];
+  const prefs = statusFilterState.prefs || {};
+  const orderKeys = (prefs.order || []).filter((k) => opts.some((o) => o.key === k));
+  const rest = opts.filter((o) => !orderKeys.includes(o.key)).map((o) => o.key);
+  const hidden = new Set(prefs.hidden || []);
+  filterForm.items = [...orderKeys, ...rest].map((k) => {
+    const o = opts.find((x) => x.key === k);
+    return { key: o.key, label: o.label, statuses: [...o.statuses], visible: !hidden.has(o.key) };
+  });
+  filterDialog.value = true;
+}
+
+function addFilterItem() {
+  filterForm.items.push({ key: `opt_${Date.now().toString(36)}`, label: '', statuses: [], visible: true });
+}
+function removeFilterItem(i) {
+  filterForm.items.splice(i, 1);
+}
+function moveFilterItem(i, dir) {
+  const j = i + dir;
+  if (j < 0 || j >= filterForm.items.length) return;
+  const arr = filterForm.items;
+  [arr[i], arr[j]] = [arr[j], arr[i]];
+}
+
+async function saveFilterSettings() {
+  const isAdmin = statusFilterState.isAdmin;
+  if (isAdmin) {
+    const invalid = filterForm.items.find((it) => !it.label.trim() || !it.statuses.length);
+    if (invalid) {
+      ElMessage.warning('每个筛选项都需要填写名称并选择至少一个对应状态');
+      return;
+    }
+  }
+  filterSaving.value = true;
+  try {
+    if (isAdmin) {
+      await saveStatusFilterOptions(
+        filterForm.items.map((it) => ({ key: it.key, label: it.label.trim(), statuses: [...it.statuses] }))
+      );
+    }
+    await saveStatusFilterPrefs({
+      order: filterForm.items.map((it) => it.key),
+      hidden: filterForm.items.filter((it) => !it.visible).map((it) => it.key),
+    });
+    ElMessage.success('筛选设置已保存');
+    filterDialog.value = false;
+  } catch {
+    // 拦截器已提示错误
+  } finally {
+    filterSaving.value = false;
   }
 }
 
@@ -238,6 +350,26 @@ async function changePassword() {
 .uname { font-size: 13px; color: var(--app-text-2); }
 .tool-alert { margin: 12px 32px 0; border-radius: 14px; flex-shrink: 0; }
 .content { flex: 1; overflow: auto; }
+
+/* 筛选设置弹窗 */
+.fs-tip { font-size: 12.5px; line-height: 1.6; color: var(--app-text-3); margin-bottom: 12px; }
+.fs-list { display: flex; flex-direction: column; gap: 8px; max-height: 52vh; overflow: auto; padding-right: 2px; }
+.fs-row { border: 1px solid var(--app-sep); border-radius: 12px; padding: 10px 12px; background: var(--app-card); transition: opacity 0.15s; }
+.fs-row.off { opacity: 0.55; }
+.fs-row-top { display: flex; align-items: center; gap: 8px; }
+.fs-label-input { flex: 1; }
+.fs-label { flex: 1; font-size: 14px; font-weight: 500; color: var(--app-text); }
+.fs-ops { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
+.fs-ops button {
+  width: 26px; height: 26px; border: 0; border-radius: 8px; background: transparent; color: var(--app-text-2);
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.fs-ops button:hover:not(:disabled) { background: var(--app-fill); color: var(--app-text); }
+.fs-ops button:disabled { opacity: 0.3; cursor: default; }
+.fs-ops button.danger:hover { color: #ff3b30; background: rgba(255, 59, 48, 0.1); }
+.fs-statuses { margin-top: 8px; }
+.fs-statuses-text { margin-top: 4px; font-size: 12px; color: var(--app-text-3); }
+.fs-add { margin-top: 10px; }
 
 /* 手机底部 Tab 栏 */
 .tabbar {

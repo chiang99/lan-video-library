@@ -107,6 +107,12 @@ if (!materialCols.includes('deleted_at')) {
 db.exec('CREATE INDEX IF NOT EXISTS idx_materials_favorite ON materials(favorite)');
 db.exec('CREATE INDEX IF NOT EXISTS idx_materials_deleted_at ON materials(deleted_at)');
 
+// 兼容已有库：账号级筛选偏好（JSON：{ order: [], hidden: [] }）
+const userCols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
+if (!userCols.includes('filter_prefs')) {
+  db.exec("ALTER TABLE users ADD COLUMN filter_prefs TEXT DEFAULT ''");
+}
+
 // 首次启动写入初始管理员
 const existingAdmin = db.prepare('SELECT id FROM users WHERE username = ?').get(config.admin.username);
 if (!existingAdmin) {
