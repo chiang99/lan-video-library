@@ -9,6 +9,14 @@ const { toolStatus } = require('../lib/media');
 
 const router = express.Router();
 
+// 只展示常见家庭 / 办公局域网地址，避免把代理虚拟网卡当成访问地址
+function isPrivateLanAddress(address) {
+  const parts = String(address).split('.').map(Number);
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return false;
+  const [a, b] = parts;
+  return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+}
+
 // 首页：本机与局域网访问地址（登录即可读）
 router.get('/access-info', authenticate, (req, res) => {
   const addresses = [];
@@ -16,8 +24,8 @@ router.get('/access-info', authenticate, (req, res) => {
   for (const nets of Object.values(os.networkInterfaces())) {
     for (const net of nets || []) {
       if (net.family !== 'IPv4' || net.internal || !net.address) continue;
-      // 排除自动分配但无有效网络连接的地址
-      if (net.address.startsWith('169.254.')) continue;
+      // 排除代理、VPN 与自动分配地址
+      if (!isPrivateLanAddress(net.address)) continue;
       if (!seen.has(net.address)) {
         seen.add(net.address);
         addresses.push(net.address);
