@@ -33,6 +33,7 @@
           <template #dropdown>
             <el-dropdown-menu>
               <el-dropdown-item v-if="user.role === 'admin'" command="settings">系统设置</el-dropdown-item>
+              <el-dropdown-item v-if="user.role === 'admin'" command="activity">操作记录</el-dropdown-item>
               <el-dropdown-item command="filterSettings">筛选设置</el-dropdown-item>
               <el-dropdown-item command="password">修改密码</el-dropdown-item>
               <el-dropdown-item command="logout" divided>退出登录</el-dropdown-item>
@@ -100,6 +101,23 @@
         </el-form-item>
         <el-form-item label="上传存储目录">
           <el-input v-model="settingsForm.uploadDir" placeholder="相对项目根目录，如 data/uploads" />
+        </el-form-item>
+        <el-divider class="settings-divider" />
+        <el-form-item label="回收站保留">
+          <el-select v-model="settingsForm.trashRetentionDays" class="w-full">
+            <el-option label="永久保留，不自动彻底删除" :value="0" />
+            <el-option label="7 天" :value="7" />
+            <el-option label="30 天" :value="30" />
+            <el-option label="90 天" :value="90" />
+          </el-select>
+          <div class="settings-help">到期后会在扫描或查看回收站时彻底删除磁盘文件；建议选择永久保留并定期手动清理。</div>
+        </el-form-item>
+        <el-form-item label="数据库备份">
+          <div class="backup-row">
+            <el-button :loading="backupLoading" @click="createBackup">立即备份</el-button>
+            <el-button v-if="latestBackup" @click="downloadLatestBackup">下载最新</el-button>
+          </div>
+          <div class="settings-help">每天自动备份，保留最近 14 份。{{ latestBackup ? `最新：${latestBackup.name}` : '暂无备份' }}</div>
         </el-form-item>
       </el-form>
       <template #footer>
@@ -219,6 +237,7 @@ import {
   saveFilterList,
 } from '../utils/filterLists';
 import { applySiteTitle, setSiteName, siteState } from '../utils/site';
+import { withToken } from '../utils/media';
 
 const route = useRoute();
 const router = useRouter();
@@ -242,7 +261,10 @@ const pwdForm = reactive({ oldPassword: '', newPassword: '' });
 
 const settingsDialog = ref(false);
 const settingsLoading = ref(false);
-const settingsForm = reactive({ siteName: '片库', finalRoot: '', rawRoot: '', uploadDir: 'data/uploads' });
+const settingsForm = reactive({ siteName: '片库', finalRoot: '', rawRoot: '', uploadDir: 'data/uploads', trashRetentionDays: 7 });
+const backups = ref([]);
+const backupLoading = ref(false);
+const latestBackup = computed(() => backups.value[0] || null);
 const tools = ref(null);
 
 async function loadTools() {
@@ -267,6 +289,8 @@ function onCommand(cmd) {
     openSettings();
   } else if (cmd === 'filterSettings') {
     openFilterSettings();
+  } else if (cmd === 'activity') {
+    router.push('/activity');
   }
 }
 
@@ -375,8 +399,10 @@ async function openSettings() {
     settingsForm.finalRoot = s.finalRoot || '';
     settingsForm.rawRoot = s.rawRoot || '';
     settingsForm.uploadDir = s.uploadDir || 'data/uploads';
+    settingsForm.trashRetentionDays = s.trashRetentionDays ?? 7;
+    backups.value = s.backups || [];
     tools.value = s.tools || null;
-  } catch (e) {
+  } catch {
     // 拦截器已提示
   }
 }
@@ -405,14 +431,38 @@ async function saveSettings() {
   }
 }
 
+async function createBackup() {
+  backupLoading.value = true;
+  try {
+    const res = await client.post('/settings/backups');
+    ElMessage.success(res.message || '数据库备份完成');
+    const list = await client.get('/settings/backups');
+    backups.value = list.items || [];
+  } finally {
+    backupLoading.value = false;
+  }
+}
+function downloadLatestBackup() {
+  if (!latestBackup.value) return;
+  const a = document.createElement('a');
+  a.href = withToken(`/api/settings/backups/${encodeURIComponent(latestBackup.value.name)}/download`);
+  a.download = latestBackup.value.name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
 async function changePassword() {
   pwdLoading.value = true;
   try {
     await client.post('/auth/change-password', pwdForm);
-    ElMessage.success('密码已更新');
+    ElMessage.success('密码已更新，请重新登录');
     pwdDialog.value = false;
     pwdForm.oldPassword = '';
     pwdForm.newPassword = '';
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
+    router.push('/login');
   } finally {
     pwdLoading.value = false;
   }
@@ -460,6 +510,8 @@ async function changePassword() {
 .settings-help { margin-top: 6px; font-size: 11.5px; line-height: 1.55; color: var(--app-text-3); }
 .settings-divider { margin: 8px 0 18px; }
 .settings-alert { margin-bottom: 16px; }
+.backup-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.w-full { width: 100%; }
 
 /* 筛选设置弹窗 */
 .fs-tabs {

@@ -6,9 +6,13 @@ const multer = require('multer');
 const { nanoid } = require('nanoid');
 const db = require('../db');
 const config = require('../config');
-const { authenticate } = require('../lib/auth');
+const { authenticate, requireAdmin } = require('../lib/auth');
+const activity = require('../lib/activity');
+const { isPathInside } = require('../lib/pathSafety');
+const settingsStore = require('../lib/settings');
 const { typeOf, extOf, isSupported } = require('../lib/types');
-const { runScan, enrich, enrichPending, safeResolve, hardDeleteMaterial, purgeExpiredTrash } = require('../lib/scan');
+const { startScan, getScanStatus, enrich, safeResolve, hardDeleteMaterial, purgeExpiredTrash } = require('../lib/scan');
+const { ensurePreview } = require('../lib/preview');
 
 const router = express.Router();
 router.use(authenticate);
@@ -26,7 +30,7 @@ function tagsOf(materialId) {
     .map((r) => r.name);
 }
 
-function serialize(m) {
+function serialize(m, tagMap = null) {
   return {
     id: m.id,
     name: m.name,
@@ -47,10 +51,25 @@ function serialize(m) {
     sizeText: formatSize(m.size),
     createdAt: m.created_at,
     updatedAt: m.updated_at,
-    tags: tagsOf(m.id),
+    tags: tagMap ? (tagMap.get(m.id) || []) : tagsOf(m.id),
     posterUrl: m.poster_path ? `/api/materials/poster/${m.id}` : '',
     streamUrl: `/api/materials/stream/${m.id}`,
+    previewUrl: m.preview_status === 'ready' && m.preview_path ? `/api/materials/preview/${m.id}` : '',
+    previewStatus: m.preview_status || '',
+    previewError: m.preview_error || '',
+    videoCodec: m.video_codec || '',
+    audioCodec: m.audio_codec || '',
   };
+}
+
+function tagsForRows(rows) {
+  const map = new Map(rows.map((m) => [m.id, []]));
+  if (!rows.length) return map;
+  const ph = placeholders(rows.map(() => '?'));
+  const records = db.prepare(`SELECT mt.material_id, t.name FROM material_tags mt
+    JOIN tags t ON t.id=mt.tag_id WHERE mt.material_id IN (${ph}) ORDER BY t.name ASC`).all(...rows.map((m) => m.id));
+  for (const row of records) map.get(row.material_id)?.push(row.name);
+  return map;
 }
 
 function formatSize(bytes) {
@@ -131,9 +150,8 @@ function resolveAbs(m) {
   if (resolved && fs.existsSync(resolved)) return resolved;
   // 兼容历史记录：直接校验已保存的绝对路径是否落在允许目录内
   if (m.abs_path && fs.existsSync(m.abs_path)) {
-    const allowed = [config.uploadDir, ...config.mediaRoots].map((r) => path.resolve(r).toLowerCase());
-    const abs = path.resolve(m.abs_path).toLowerCase();
-    if (allowed.some((a) => abs.startsWith(a))) return m.abs_path;
+    const allowed = [config.uploadDir, ...config.mediaRoots];
+    if (allowed.some((root) => isPathInside(root, m.abs_path))) return m.abs_path;
   }
   return null;
 }
@@ -208,18 +226,22 @@ router.get('/stats', (req, res) => {
 });
 
 // ---------- 回收站（软删除，保留 7 天） ----------
-function daysLeft(deletedAt) {
+function daysLeft(deletedAt, retentionDays) {
+  if (!retentionDays) return null;
   if (!deletedAt) return 0;
   const t = new Date(String(deletedAt).replace(' ', 'T')).getTime();
   if (Number.isNaN(t)) return 0;
-  return Math.max(0, 7 - Math.floor((Date.now() - t) / 86400000));
+  return Math.max(0, retentionDays - Math.floor((Date.now() - t) / 86400000));
 }
 
 router.get('/trash', (req, res) => {
   purgeExpiredTrash();
   const rows = db.prepare('SELECT * FROM materials WHERE deleted_at IS NOT NULL ORDER BY datetime(deleted_at) DESC, id DESC').all();
+  const retentionDays = settingsStore.getAll().trashRetentionDays;
+  const tagMap = tagsForRows(rows);
   res.json({
-    items: rows.map((m) => ({ ...serialize(m), deletedAt: m.deleted_at, daysLeft: daysLeft(m.deleted_at) })),
+    retentionDays,
+    items: rows.map((m) => ({ ...serialize(m, tagMap), deletedAt: m.deleted_at, daysLeft: daysLeft(m.deleted_at, retentionDays) })),
   });
 });
 
@@ -227,13 +249,15 @@ router.post('/trash/:id/restore', (req, res) => {
   const m = db.prepare('SELECT * FROM materials WHERE id = ?').get(Number(req.params.id));
   if (!m || !m.deleted_at) return res.status(404).json({ message: '回收站中没有该素材' });
   db.prepare("UPDATE materials SET deleted_at = NULL, updated_at = datetime('now','localtime') WHERE id = ?").run(m.id);
+  activity.record(req, '还原素材', { material: m });
   res.json({ message: '已还原' });
 });
 
-router.delete('/trash/:id', (req, res) => {
+router.delete('/trash/:id', requireAdmin, (req, res) => {
   const m = db.prepare('SELECT * FROM materials WHERE id = ?').get(Number(req.params.id));
   if (!m || !m.deleted_at) return res.status(404).json({ message: '回收站中没有该素材' });
   hardDeleteMaterial(m);
+  activity.record(req, '彻底删除素材', { material: m });
   res.json({ message: '已彻底删除' });
 });
 
@@ -282,6 +306,7 @@ router.post('/batch', (req, res) => {
   } catch (e) {
     return res.status(e.status || 500).json({ message: e.message || '批量操作失败' });
   }
+  activity.record(req, '批量操作', { detail: { action, value: action === 'delete' ? '' : String(rawValue ?? ''), count: updated, ids } });
   res.json({ updated, message: `已处理 ${updated} 个素材` });
 });
 
@@ -340,7 +365,8 @@ router.get('/', (req, res) => {
     .prepare(`SELECT materials.* FROM materials ${whereSql} ${order} LIMIT @limit OFFSET @offset`)
     .all({ ...params, limit: pageSize, offset: (page - 1) * pageSize });
 
-  res.json({ total, page, pageSize, items: rows.map(serialize) });
+  const tagMap = tagsForRows(rows);
+  res.json({ total, page, pageSize, items: rows.map((m) => serialize(m, tagMap)) });
 });
 
 // ---------- 详情 ----------
@@ -407,6 +433,9 @@ router.put('/:id', (req, res) => {
   const { category, brand, status, author, note, tags, library, name } = req.body || {};
   const lib = library === 'final' ? 'final' : library === 'raw' ? 'raw' : m.library;
   const rawName = name && String(name).trim() ? String(name).trim() : '';
+  if (req.user.role !== 'admin' && ((rawName && rawName !== m.name) || lib !== m.library)) {
+    return res.status(403).json({ message: '重命名文件和跨库移动仅管理员可操作' });
+  }
 
   let record = { name: m.name, rel: m.rel_path, abs: m.abs_path, ext: m.ext };
   if (rawName && rawName !== m.name) {
@@ -450,6 +479,13 @@ router.put('/:id', (req, res) => {
       library: lib,
     });
   if (Array.isArray(tags)) setTags(m.id, tags);
+  activity.record(req, lib !== m.library ? '移动素材所属库' : '编辑素材', {
+    material: { id: m.id, name: record.name },
+    detail: {
+      before: { name: m.name, status: m.status, category: m.category, brand: m.brand, library: m.library },
+      after: { name: record.name, status: status ?? m.status, category: category ?? m.category, brand: brand ?? m.brand, library: lib },
+    },
+  });
   res.json({ message: lib !== m.library ? '已保存并移动到目标库' : '已保存', name: record.name, library: lib });
 });
 
@@ -471,18 +507,20 @@ router.post('/:id/comments', (req, res) => {
   const info = db
     .prepare('INSERT INTO comments (material_id, user_id, author, content, time_offset) VALUES (?,?,?,?,?)')
     .run(m.id, req.user.id, req.user.name || req.user.username, String(content).trim(), Number(timeOffset) || 0);
+  activity.record(req, '添加批注', { material: m, detail: { commentId: info.lastInsertRowid, timeOffset: Number(timeOffset) || 0 } });
   res.json({ id: info.lastInsertRowid, message: '已添加批注' });
 });
 
 // ---------- 重新扫描目录 ----------
-router.post('/scan', (req, res) => {
+router.post('/scan', requireAdmin, (req, res) => {
   const scope = ['final', 'raw'].includes(req.body?.library) ? req.body.library : undefined;
-  const scanned = runScan(scope);
-  // 后台补全新增/缺失的视频元数据与封面，不阻塞响应
-  enrichPending().then(({ done, total }) => {
-    console.log(`[scan] 视频元数据富化完成：${done}/${total}`);
-  });
-  res.json({ message: '扫描完成', scanned, scope: scope || 'all' });
+  const job = startScan(scope);
+  activity.record(req, '启动目录扫描', { detail: { scope: scope || 'all', jobId: job.id } });
+  res.status(202).json({ message: job.status === 'running' ? '后台扫描已启动' : '扫描任务正在进行', job });
+});
+
+router.get('/scan/status', (req, res) => {
+  res.json({ job: getScanStatus() });
 });
 
 // ---------- 上传入库 ----------
@@ -533,7 +571,13 @@ router.post('/upload', upload.single('file'), (req, res) => {
     type,
     size,
   });
-  enrich(id, destAbs, type).then(() => res.json({ id, message: '上传成功' })).catch(() => res.json({ id, message: '上传成功' }));
+  enrich(id, destAbs, type)
+    .then(() => {
+      res.json({ id, message: '上传成功，兼容预览将在后台处理' });
+      if (type === 'video') ensurePreview(id);
+    })
+    .catch(() => res.json({ id, message: '上传成功' }));
+  activity.record(req, '上传素材', { material: { id, name: req.file.originalname }, detail: { library: target.library, size } });
 });
 
 // ---------- 素材本机路径 / 定位文件夹 ----------
@@ -557,11 +601,12 @@ router.delete('/:id', (req, res) => {
   const m = db.prepare('SELECT * FROM materials WHERE id = ?').get(Number(req.params.id));
   if (!m || m.deleted_at) return res.status(404).json({ message: '素材不存在' });
   db.prepare("UPDATE materials SET deleted_at = datetime('now','localtime'), updated_at = datetime('now','localtime') WHERE id = ?").run(m.id);
-  res.json({ message: '已移入回收站，7 天内可还原' });
+  activity.record(req, '移入回收站', { material: m });
+  res.json({ message: '已移入回收站，可在回收站中还原' });
 });
 
 // 在系统资源管理器中定位该文件（仅后端所在电脑有效）
-router.post('/:id/open-folder', (req, res) => {
+router.post('/:id/open-folder', requireAdmin, (req, res) => {
   const hit = requireMaterial(req, res);
   if (!hit) return;
   try {
@@ -577,8 +622,8 @@ router.post('/:id/open-folder', (req, res) => {
 });
 
 // ---------- 视频/图片/音频流式输出 ----------
-function sendFile(req, res, m) {
-  const abs = resolveAbs(m);
+function sendFile(req, res, m, absolutePath = null) {
+  const abs = absolutePath || resolveAbs(m);
   if (!abs || !fs.existsSync(abs)) return res.status(404).json({ message: '文件不存在或已移动' });
   const stat = fs.statSync(abs);
   const mime = mimeOf(m.type, m.ext);
@@ -629,6 +674,23 @@ router.get('/stream/:id', (req, res) => {
   const m = db.prepare('SELECT * FROM materials WHERE id = ?').get(Number(req.params.id));
   if (!m) return res.status(404).json({ message: '素材不存在' });
   sendFile(req, res, m);
+});
+
+// ---------- 浏览器兼容预览 ----------
+router.get('/preview/:id', (req, res) => {
+  const m = db.prepare('SELECT * FROM materials WHERE id = ?').get(Number(req.params.id));
+  if (!m || m.preview_status !== 'ready' || !m.preview_path) return res.status(404).json({ message: '兼容预览尚未就绪' });
+  const abs = path.isAbsolute(m.preview_path) ? m.preview_path : path.resolve(config.rootDir, m.preview_path);
+  if (!isPathInside(config.previewDir, abs) || !fs.existsSync(abs)) return res.status(404).json({ message: '兼容预览文件不存在' });
+  sendFile(req, res, { ...m, ext: '.mp4', type: 'video' }, abs);
+});
+
+router.post('/:id/preview', requireAdmin, (req, res) => {
+  const m = db.prepare('SELECT * FROM materials WHERE id=?').get(Number(req.params.id));
+  if (!m || m.type !== 'video') return res.status(404).json({ message: '视频素材不存在' });
+  activity.record(req, '重新生成兼容预览', { material: m });
+  ensurePreview(m.id);
+  res.status(202).json({ message: '兼容预览已在后台开始处理' });
 });
 
 // ---------- 封面 ----------

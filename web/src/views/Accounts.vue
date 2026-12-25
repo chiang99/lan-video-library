@@ -122,7 +122,7 @@ async function save() {
 }
 
 async function openReset(row) {
-  let value = '';
+  let value;
   try {
     const r = await ElMessageBox.prompt('输入新密码（至少 6 位）', `重置密码 - ${row.username}`, {
       inputType: 'password',

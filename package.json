@@ -9,7 +9,9 @@
     "dev:server": "node --watch server/index.js",
     "web": "npm --prefix web run dev",
     "build:web": "npm --prefix web run build",
-    "start": "node server/index.js"
+    "start": "node server/index.js",
+    "test": "node --test tests/*.test.js",
+    "lint:web": "npm --prefix web run lint"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

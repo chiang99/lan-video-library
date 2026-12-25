@@ -64,11 +64,20 @@
         <el-button class="m-filter-btn" :type="activeFilterCount ? 'primary' : 'default'" plain @click="filterSheet = true">
           筛选<span v-if="activeFilterCount" class="fc-badge">{{ activeFilterCount }}</span>
         </el-button>
-        <el-button class="act-btn" @click="rescan"><el-icon><Refresh /></el-icon> 重新扫描</el-button>
+        <el-button v-if="isAdmin" class="act-btn" :loading="scanning" @click="rescan"><el-icon v-if="!scanning"><Refresh /></el-icon> {{ scanning ? '后台扫描中' : '重新扫描' }}</el-button>
         <el-button class="act-btn" type="primary" @click="pickUpload"><el-icon><Upload /></el-icon> 上传入库</el-button>
         <input ref="fileInput" type="file" hidden multiple @change="onUploadChange" />
       </div>
     </div>
+
+    <el-alert
+      v-if="scanning"
+      class="scan-alert"
+      type="info"
+      :closable="false"
+      show-icon
+      :title="scanStatusText"
+    />
 
     <!-- 已生效筛选 chips -->
     <div v-if="chips.length" class="chips-row">
@@ -244,7 +253,7 @@
             <template v-if="detail.type === 'video'">
               <video
                 ref="detailVideo"
-                :src="withToken(detail.streamUrl)"
+                :src="withToken(detailPlayUrl)"
                 :poster="detail.posterUrl ? withToken(detail.posterUrl) : undefined"
                 controls
                 playsinline
@@ -258,6 +267,25 @@
             <audio v-else-if="detail.type === 'audio'" :src="withToken(detail.streamUrl)" controls class="player-audio" />
             <div v-else class="placeholder-doc">文档：{{ detail.name }}</div>
           </div>
+          <div v-if="detail.type === 'video' && detail.previewStatus === 'ready'" class="preview-note ready">正在使用兼容预览，下载仍保留原始文件</div>
+          <el-alert
+            v-else-if="detail.type === 'video' && ['pending', 'processing', ''].includes(detail.previewStatus)"
+            class="preview-alert"
+            type="info"
+            :closable="false"
+            show-icon
+            title="正在检测或生成兼容预览；完成后会自动切换"
+          />
+          <el-alert
+            v-else-if="detail.type === 'video' && detail.previewStatus === 'failed'"
+            class="preview-alert"
+            type="warning"
+            :closable="false"
+            show-icon
+            :title="`兼容预览未生成，可尝试播放原文件${isAdmin ? '或重新生成' : ''}`"
+          >
+            <el-button v-if="isAdmin" size="small" @click="retryPreview">重新生成</el-button>
+          </el-alert>
           <div class="detail-nav">
             <button type="button" class="nav-btn edge" :disabled="!hasPrev || switching" title="第一个（Home）" @click="jumpTo('first')">
               <el-icon><DArrowLeft /></el-icon>
@@ -290,10 +318,10 @@
 
           <el-form label-width="70px" class="meta-form">
             <el-form-item label="名称">
-              <el-input v-model="detail.name" placeholder="素材名称" />
+              <el-input v-model="detail.name" :disabled="!isAdmin" placeholder="素材名称" />
             </el-form-item>
             <el-form-item label="所属库">
-              <el-select v-model="detail.library" class="w-full">
+              <el-select v-model="detail.library" :disabled="!isAdmin" class="w-full">
                 <el-option label="成片" value="final" />
                 <el-option label="素材" value="raw" />
               </el-select>
@@ -342,7 +370,7 @@
                 <template #dropdown>
                   <el-dropdown-menu>
                     <el-dropdown-item command="copy">复制路径</el-dropdown-item>
-                    <el-dropdown-item command="folder">在服务器上打开所在文件夹</el-dropdown-item>
+                    <el-dropdown-item v-if="isAdmin" command="folder">在服务器上打开所在文件夹</el-dropdown-item>
                     <el-dropdown-item command="delete" divided>移入回收站</el-dropdown-item>
                   </el-dropdown-menu>
                 </template>
@@ -371,7 +399,7 @@
 
     <!-- 回收站弹窗 -->
     <el-dialog v-model="trashVisible" title="回收站" :width="isMobile ? '94vw' : '700px'">
-      <div class="trash-tip">删除的素材会在这里保留 7 天，到期自动彻底删除；期间可随时还原。</div>
+      <div class="trash-tip">{{ trashRetentionDays ? `删除的素材保留 ${trashRetentionDays} 天，到期自动彻底删除；期间可还原。` : '回收站已设为永久保留，不会自动彻底删除磁盘文件。' }}</div>
       <div v-if="trashLoading" class="trash-empty">加载中…</div>
       <el-empty v-else-if="!trashItems.length" description="回收站是空的" :image-size="70" />
       <div v-else class="trash-list">
@@ -382,11 +410,11 @@
           </div>
           <div class="trash-info">
             <div class="trash-name" :title="t.name">{{ t.name }}</div>
-            <div class="trash-sub">ID {{ t.id }} · {{ t.sizeText }} · 删除于 {{ t.deletedAt }} · <b>剩余 {{ t.daysLeft }} 天</b></div>
+            <div class="trash-sub">ID {{ t.id }} · {{ t.sizeText }} · 删除于 {{ t.deletedAt }} · <b>{{ t.daysLeft === null ? '永久保留' : `剩余 ${t.daysLeft} 天` }}</b></div>
           </div>
           <div class="trash-ops">
             <el-button size="small" type="primary" plain @click="restoreTrash(t)">还原</el-button>
-            <el-button size="small" plain class="danger-btn" @click="purgeTrash(t)">彻底删除</el-button>
+            <el-button v-if="isAdmin" size="small" plain class="danger-btn" @click="purgeTrash(t)">彻底删除</el-button>
           </div>
         </div>
       </div>
@@ -495,10 +523,13 @@ import { STATUS_LIST, statusTone } from '../utils/status';
 import { loadStatusFilters, orderedVisibleOptions, statusFilterState } from '../utils/statusFilters';
 import { loadFilterLists, mergeListOptions } from '../utils/filterLists';
 import { fmtDuration, fmtRelative } from '../utils/format';
+import { withToken } from '../utils/media';
 
 const route = useRoute();
 const router = useRouter();
 const isMobile = useIsMobile();
+const currentUser = JSON.parse(localStorage.getItem('user') || '{}');
+const isAdmin = computed(() => currentUser.role === 'admin');
 
 const SORT_OPTIONS = [
   { label: '最新优先', value: 'newest' },
@@ -580,7 +611,7 @@ function batchSet(kind, value) {
 }
 async function askCustom(kind) {
   const names = { category: '类目', brand: '品牌', tag: '标签' };
-  let value = '';
+  let value;
   try {
     const r = await ElMessageBox.prompt(`输入要设置为的${names[kind]}名称`, `自定义${names[kind]}`, {
       confirmButtonText: '确定', cancelButtonText: '取消',
@@ -609,7 +640,7 @@ async function batchDelete() {
   const n = selectedCount.value;
   if (!n) { ElMessage.warning('请先选择素材'); return; }
   try {
-    await ElMessageBox.confirm(`已选的 ${n} 个素材将移入回收站，7 天内可还原。`, '移入回收站', {
+    await ElMessageBox.confirm(`已选的 ${n} 个素材将移入回收站，可在保留期内还原。`, '移入回收站', {
       type: 'warning', confirmButtonText: '移入回收站', cancelButtonText: '取消', confirmButtonClass: 'el-button--danger',
     });
   } catch { return; }
@@ -832,10 +863,43 @@ watch(() => route.meta.library, (lib, old) => {
   nextTick(() => { suppressHistoryBack = false; });
 });
 
+const scanning = ref(false);
+const scanJob = ref(null);
+let scanTimer = null;
+const scanStatusText = computed(() => {
+  const job = scanJob.value || {};
+  const stage = { running: '正在扫描目录', enriching: '正在补全元数据与图片封面', preview: '正在处理浏览器兼容预览' }[job.status] || '后台任务进行中';
+  return `${stage}，页面可继续使用${job.scanned ? ` · 已命中 ${job.scanned} 个文件` : ''}`;
+});
+async function pollScan() {
+  clearTimeout(scanTimer);
+  try {
+    const res = await client.get('/materials/scan/status');
+    const job = res.job || {};
+    scanJob.value = job;
+    if (['done', 'error'].includes(job.status)) {
+      scanning.value = false;
+      if (job.status === 'done') {
+        ElMessage.success(`后台扫描完成，命中 ${job.scanned || 0} 个文件`);
+        refreshAll();
+      } else {
+        ElMessage.error(job.error || '后台扫描失败');
+      }
+      return;
+    }
+    scanning.value = ['running', 'enriching', 'preview'].includes(job.status);
+    if (scanning.value) scanTimer = setTimeout(pollScan, 1500);
+  } catch {
+    scanning.value = false;
+  }
+}
 async function rescan() {
+  if (scanning.value) return;
   const res = await client.post('/materials/scan', { library: filters.library });
-  ElMessage.success(`扫描完成，命中 ${res.scanned} 个文件`);
-  refreshAll();
+  scanJob.value = res.job || null;
+  scanning.value = true;
+  ElMessage.success(res.message || '后台扫描已启动');
+  pollScan();
 }
 
 // ---------- 上传队列（进度 / 内联报错 / 查重跳过） ----------
@@ -948,6 +1012,8 @@ const commentText = ref('');
 const switching = ref(false);
 const currentId = ref(null);
 const savedSnapshot = ref('');
+let previewTimer = null;
+const detailPlayUrl = computed(() => detail.value?.previewUrl || detail.value?.streamUrl || '');
 
 function snapshot(d) {
   if (!d) return '';
@@ -995,6 +1061,7 @@ async function loadDetail(item) {
   detailMuted.value = false;
   commentText.value = '';
   detailVisible.value = true;
+  schedulePreviewPoll();
   await nextTick();
   tryDetailPlay();
 }
@@ -1015,6 +1082,7 @@ async function handleBeforeClose(done) {
   done();
 }
 function onDetailClosed() {
+  clearTimeout(previewTimer);
   detail.value = null;
   currentId.value = null;
   detailMuted.value = false;
@@ -1132,6 +1200,33 @@ function onPlayerTouchEnd(e) {
   if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) switchDetail(dx < 0 ? 1 : -1);
 }
 
+function schedulePreviewPoll() {
+  clearTimeout(previewTimer);
+  const d = detail.value;
+  if (!detailVisible.value || d?.type !== 'video' || ['ready', 'not_required', 'failed'].includes(d.previewStatus)) return;
+  previewTimer = setTimeout(refreshPreviewStatus, 4000);
+}
+async function refreshPreviewStatus() {
+  if (!detail.value || !detailVisible.value) return;
+  try {
+    const fresh = await client.get(`/materials/${detail.value.id}`);
+    const wasReady = detail.value.previewStatus === 'ready';
+    for (const key of ['previewUrl', 'previewStatus', 'previewError', 'videoCodec', 'audioCodec', 'posterUrl']) {
+      detail.value[key] = fresh[key];
+    }
+    if (!wasReady && fresh.previewStatus === 'ready') nextTick(tryDetailPlay);
+  } catch { /* 详情轮询失败时保留当前播放 */ }
+  schedulePreviewPoll();
+}
+async function retryPreview() {
+  if (!detail.value) return;
+  await client.post(`/materials/${detail.value.id}/preview`);
+  detail.value.previewStatus = 'processing';
+  detail.value.previewError = '';
+  ElMessage.success('已在后台重新生成兼容预览');
+  schedulePreviewPoll();
+}
+
 // 播放：优先有声自动播放；被自动播放策略拦截时静音兜底，避免停在黑屏
 async function tryDetailPlay() {
   const v = detailVideo.value;
@@ -1159,7 +1254,6 @@ async function saveDetail(goNext = false) {
   if (saving.value || !detail.value) return;
   saving.value = true;
   const d = detail.value;
-  let savedId = d.id;
   try {
     const res = await client.put(`/materials/${d.id}`, {
       name: d.name, category: d.category, brand: d.brand, status: d.status,
@@ -1169,6 +1263,7 @@ async function saveDetail(goNext = false) {
     const fresh = await client.get(`/materials/${d.id}`);
     detail.value = fresh;
     savedSnapshot.value = snapshot(fresh);
+    schedulePreviewPoll();
     loadMeta();
     loadStats();
     reload();
@@ -1212,7 +1307,7 @@ async function deleteDetail() {
   const d = detail.value;
   try {
     await ElMessageBox.confirm(
-      '删除后将移入回收站，保留 7 天，期间可随时还原。确认删除？',
+      '删除后将移入回收站，在管理员设置的保留期内可还原。确认删除？',
       '移入回收站',
       { type: 'warning', confirmButtonText: '移入回收站', cancelButtonText: '取消', confirmButtonClass: 'el-button--danger' }
     );
@@ -1267,12 +1362,14 @@ async function onCardStatus({ item, status }) {
 const trashVisible = ref(false);
 const trashLoading = ref(false);
 const trashItems = ref([]);
+const trashRetentionDays = ref(7);
 async function openTrash() {
   trashVisible.value = true;
   trashLoading.value = true;
   try {
     const res = await client.get('/materials/trash');
     trashItems.value = res.items || [];
+    trashRetentionDays.value = res.retentionDays ?? 7;
   } finally {
     trashLoading.value = false;
   }
@@ -1295,11 +1392,6 @@ async function purgeTrash(t) {
   refreshAll();
 }
 
-function withToken(url) {
-  if (!url) return '';
-  const t = localStorage.getItem('token') || '';
-  return `${url}${url.includes('?') ? '&' : '?'}token=${encodeURIComponent(t)}`;
-}
 function typeLabel(t) { return ({ video: '视频', image: '图片', audio: '音频', doc: '文档' }[t] || t); }
 
 onMounted(() => {
@@ -1310,10 +1402,13 @@ onMounted(() => {
   loadStats();
   loadStatusFilters();
   loadFilterLists();
+  if (isAdmin.value) pollScan();
   loading.value = true;
   fetchPage(page.value || 1, false).finally(() => { loading.value = false; });
 });
 onBeforeUnmount(() => {
+  clearTimeout(scanTimer);
+  clearTimeout(previewTimer);
   window.removeEventListener('popstate', onPopState);
   window.removeEventListener('keydown', onDetailKeydown);
 });
@@ -1321,6 +1416,10 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .library { padding: 22px 32px 110px; }
+.scan-alert { margin-bottom: 12px; border-radius: 12px; }
+.preview-alert { margin-top: 8px; border-radius: 10px; }
+.preview-note { margin-top: 8px; font-size: 11.5px; color: var(--app-text-3); }
+.preview-note.ready { color: #248a3d; }
 
 /* 标题区 */
 .lib-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }

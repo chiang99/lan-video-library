@@ -54,7 +54,7 @@ function toolStatus() {
 }
 
 async function probe(absPath) {
-  const out = { duration: 0, width: 0, height: 0 };
+  const out = { duration: 0, width: 0, height: 0, videoCodec: '', audioCodec: '' };
   const ffprobe = resolveTool(config.ffprobe);
   if (!ffprobe) return out;
   try {
@@ -71,10 +71,13 @@ async function probe(absPath) {
     );
     const info = JSON.parse(stdout);
     const v = (info.streams || []).find((s) => s.codec_type === 'video');
+    const a = (info.streams || []).find((s) => s.codec_type === 'audio');
     if (v) {
       out.width = Number(v.width) || 0;
       out.height = Number(v.height) || 0;
+      out.videoCodec = String(v.codec_name || '').toLowerCase();
     }
+    out.audioCodec = String(a?.codec_name || '').toLowerCase();
     out.duration = Number(info.format?.duration) || Number(v?.duration) || 0;
   } catch (e) {
     // 探测失败不阻断入库，元数据留空
@@ -85,12 +88,13 @@ async function probe(absPath) {
 async function ensurePoster(absPath, materialId, type) {
   const posterFile = path.join(config.posterDir, `${materialId}.jpg`);
   if (fs.existsSync(posterFile)) return path.relative(config.rootDir, posterFile).replace(/\\/g, '/');
-  // 图片封面直接用原图流地址（前端回退 streamUrl），不依赖 ffmpeg 生成缩略图
-  if (type !== 'video') return '';
+  // 图片与视频统一生成小封面；缺少 FFmpeg 时图片仍可由前端回退到原图。
+  if (!['video', 'image'].includes(type)) return '';
   const ffmpeg = resolveTool(config.ffmpeg);
   if (!ffmpeg) return '';
   try {
-    const args = ['-y', '-ss', '0.5', '-i', absPath, '-frames:v', '1', '-vf', 'scale=320:-1', '-q:v', '4', posterFile];
+    const inputArgs = type === 'video' ? ['-ss', '0.5'] : [];
+    const args = ['-y', ...inputArgs, '-i', absPath, '-frames:v', '1', '-vf', 'scale=480:-2', '-q:v', '4', posterFile];
     await execFileAsync(ffmpeg, args, { timeout: 20000 });
     return path.relative(config.rootDir, posterFile).replace(/\\/g, '/');
   } catch (e) {

@@ -3,6 +3,7 @@ const bcrypt = require('bcryptjs');
 const db = require('../db');
 const config = require('../config');
 const { signToken, authenticate } = require('../lib/auth');
+const activity = require('../lib/activity');
 
 const router = express.Router();
 
@@ -39,8 +40,9 @@ router.post('/change-password', authenticate, (req, res) => {
   if (!bcrypt.compareSync(oldPassword || '', user.password_hash)) {
     return res.status(400).json({ message: '原密码不正确' });
   }
-  db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(bcrypt.hashSync(newPassword, 10), user.id);
-  res.json({ message: '密码已更新' });
+  db.prepare('UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ?').run(bcrypt.hashSync(newPassword, 10), user.id);
+  activity.record(req, '修改密码', { detail: '旧登录令牌已失效' });
+  res.json({ message: '密码已更新，请使用新密码重新登录', reauthRequired: true });
 });
 
 module.exports = router;

@@ -81,6 +81,18 @@ CREATE TABLE IF NOT EXISTS material_versions (
   FOREIGN KEY (material_id) REFERENCES materials(id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS activity_logs (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id       INTEGER,
+  username      TEXT DEFAULT '',
+  action        TEXT NOT NULL,
+  material_id   INTEGER,
+  material_name TEXT DEFAULT '',
+  detail        TEXT DEFAULT '',
+  ip            TEXT DEFAULT '',
+  created_at    TEXT DEFAULT (datetime('now','localtime'))
+);
+
 CREATE UNIQUE INDEX IF NOT EXISTS uq_materials_rel_root ON materials(rel_path, root_index);
 CREATE INDEX IF NOT EXISTS idx_materials_type ON materials(type);
 CREATE INDEX IF NOT EXISTS idx_materials_status ON materials(status);
@@ -107,11 +119,29 @@ if (!materialCols.includes('deleted_at')) {
 db.exec('CREATE INDEX IF NOT EXISTS idx_materials_favorite ON materials(favorite)');
 db.exec('CREATE INDEX IF NOT EXISTS idx_materials_deleted_at ON materials(deleted_at)');
 
-// 兼容已有库：账号级筛选偏好（JSON：{ order: [], hidden: [] }）
+// 兼容已有库：账号级筛选偏好与令牌版本。修改密码、禁用账号后通过版本号撤销旧令牌。
 const userCols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
 if (!userCols.includes('filter_prefs')) {
   db.exec("ALTER TABLE users ADD COLUMN filter_prefs TEXT DEFAULT ''");
 }
+if (!userCols.includes('token_version')) {
+  db.exec('ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0');
+}
+
+// 兼容已有库：浏览器兼容预览。状态为 pending/processing/ready/failed/not_required。
+const currentMaterialCols = db.prepare('PRAGMA table_info(materials)').all().map((c) => c.name);
+for (const [name, definition] of Object.entries({
+  video_codec: "TEXT DEFAULT ''",
+  audio_codec: "TEXT DEFAULT ''",
+  preview_path: "TEXT DEFAULT ''",
+  preview_status: "TEXT DEFAULT ''",
+  preview_error: "TEXT DEFAULT ''",
+})) {
+  if (!currentMaterialCols.includes(name)) db.exec(`ALTER TABLE materials ADD COLUMN ${name} ${definition}`);
+}
+db.exec("UPDATE materials SET preview_status='pending' WHERE preview_status='processing'");
+db.exec('CREATE INDEX IF NOT EXISTS idx_activity_created ON activity_logs(created_at, id)');
+db.exec('CREATE INDEX IF NOT EXISTS idx_activity_material ON activity_logs(material_id, id)');
 
 // 首次启动写入初始管理员
 const existingAdmin = db.prepare('SELECT id FROM users WHERE username = ?').get(config.admin.username);

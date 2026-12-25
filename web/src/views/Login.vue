@@ -61,7 +61,7 @@ async function onLogin() {
     localStorage.setItem('token', res.token);
     localStorage.setItem('user', JSON.stringify(res.user));
     router.push('/home');
-  } catch (e) {
+  } catch {
     // 拦截器已提示
   } finally {
     loading.value = false;

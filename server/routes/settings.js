@@ -7,6 +7,8 @@ const settingsStore = require('../lib/settings');
 const filterOptions = require('../lib/filterOptions');
 const { getDailyGreeting } = require('../lib/dailyGreeting');
 const { toolStatus } = require('../lib/media');
+const backup = require('../lib/backup');
+const activity = require('../lib/activity');
 
 const router = express.Router();
 
@@ -60,6 +62,8 @@ router.get('/', authenticate, (req, res) => {
     rawRoot: stored.rawRoot || config.rawRoots.join(';'),
     uploadDir: stored.uploadDir || 'data/uploads',
     siteName: stored.siteName || '片库',
+    trashRetentionDays: stored.trashRetentionDays,
+    backups: backup.listBackups().slice(0, 5),
     finalRoots: config.finalRoots,
     rawRoots: config.rawRoots,
     tools: toolStatus(),
@@ -68,7 +72,7 @@ router.get('/', authenticate, (req, res) => {
 
 // 保存目录设置（仅管理员）
 router.put('/', authenticate, requireAdmin, (req, res) => {
-  const { finalRoot, rawRoot, uploadDir } = req.body || {};
+  const { finalRoot, rawRoot, uploadDir, trashRetentionDays } = req.body || {};
   const stored = settingsStore.getAll();
   const siteName = req.body?.siteName === undefined
     ? (stored.siteName || '片库')
@@ -81,8 +85,28 @@ router.put('/', authenticate, requireAdmin, (req, res) => {
     if (dir && !fs.existsSync(dir)) missing.push(dir);
   }
   config.applyRoots({ finalRoot, rawRoot, uploadDir });
-  settingsStore.save({ finalRoot, rawRoot, uploadDir, siteName });
+  settingsStore.save({ finalRoot, rawRoot, uploadDir, siteName, trashRetentionDays });
+  activity.record(req, '保存系统设置', { detail: { siteName, trashRetentionDays: settingsStore.getAll().trashRetentionDays } });
   res.json({ message: '系统设置已保存', siteName, missing, finalRoots: config.finalRoots, rawRoots: config.rawRoots });
+});
+
+// ---------- 数据库备份（仅管理员） ----------
+router.get('/backups', authenticate, requireAdmin, (req, res) => {
+  res.json({ items: backup.listBackups() });
+});
+
+router.post('/backups', authenticate, requireAdmin, async (req, res, next) => {
+  try {
+    const item = await backup.createBackup('manual');
+    activity.record(req, '手动备份数据库', { detail: { name: item.name, size: item.size } });
+    res.json({ message: '数据库备份完成', item });
+  } catch (e) { next(e); }
+});
+
+router.get('/backups/:name/download', authenticate, requireAdmin, (req, res) => {
+  const file = backup.resolveBackup(req.params.name);
+  if (!file) return res.status(404).json({ message: '备份文件不存在' });
+  res.download(file, req.params.name);
 });
 
 // ---------- 状态筛选设置 ----------
@@ -95,6 +119,7 @@ router.get('/status-filters', authenticate, (req, res) => {
 router.put('/status-filters/options', authenticate, requireAdmin, (req, res) => {
   try {
     const options = filterOptions.saveOptions(req.body?.options);
+    activity.record(req, '保存状态筛选项', { detail: { count: options.length } });
     res.json({ message: '状态筛选项已保存', options });
   } catch (e) {
     res.status(e.status || 400).json({ message: e.message || '保存失败' });
@@ -117,6 +142,7 @@ router.get('/filter-lists', authenticate, (req, res) => {
 router.put('/filter-lists/:kind', authenticate, requireAdmin, (req, res) => {
   try {
     const options = filterOptions.saveList(req.params.kind, req.body?.options);
+    activity.record(req, '保存下拉选项', { detail: { type: req.params.kind, count: options.length } });
     res.json({ message: '下拉选项已保存', options });
   } catch (e) {
     res.status(e.status || 400).json({ message: e.message || '保存失败' });

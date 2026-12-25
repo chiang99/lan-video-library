@@ -12,6 +12,7 @@ const routes = [
       { path: 'materials', name: 'materials', component: () => import('../views/Library.vue'), meta: { library: 'raw', title: '素材库' } },
       { path: 'finals', name: 'finals', component: () => import('../views/Library.vue'), meta: { library: 'final', title: '成片库' } },
       { path: 'accounts', name: 'accounts', meta: { admin: true, title: '账号管理' }, component: () => import('../views/Accounts.vue') },
+      { path: 'activity', name: 'activity', meta: { admin: true, title: '操作记录' }, component: () => import('../views/Activity.vue') },
     ],
   },
 ];

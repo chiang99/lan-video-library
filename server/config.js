@@ -27,11 +27,14 @@ const RAW_ROOTS = parseList(process.env.RAW_ROOT || process.env.MEDIA_ROOT || 'G
 // 兼容旧配置 MEDIA_ROOT：未单独设置 RAW_ROOT 时作为素材库目录
 const mediaRoots = [...FINAL_ROOTS, ...RAW_ROOTS];
 
-const UPLOAD_DIR = path.resolve(ROOT_DIR, process.env.UPLOAD_DIR || 'data/uploads');
-const POSTER_DIR = path.resolve(ROOT_DIR, process.env.POSTER_DIR || 'data/posters');
-const DB_FILE = path.resolve(ROOT_DIR, 'data', 'library.sqlite');
+const DATA_ROOT = path.resolve(ROOT_DIR, process.env.DATA_DIR || 'data');
+const UPLOAD_DIR = path.resolve(ROOT_DIR, process.env.UPLOAD_DIR || path.join(DATA_ROOT, 'uploads'));
+const POSTER_DIR = path.resolve(ROOT_DIR, process.env.POSTER_DIR || path.join(DATA_ROOT, 'posters'));
+const PREVIEW_DIR = path.resolve(ROOT_DIR, process.env.PREVIEW_DIR || path.join(DATA_ROOT, 'previews'));
+const BACKUP_DIR = path.resolve(ROOT_DIR, process.env.BACKUP_DIR || path.join(DATA_ROOT, 'backups'));
+const DB_FILE = path.join(DATA_ROOT, 'library.sqlite');
 
-for (const dir of [UPLOAD_DIR, POSTER_DIR, path.dirname(DB_FILE)]) {
+for (const dir of [UPLOAD_DIR, POSTER_DIR, PREVIEW_DIR, BACKUP_DIR, path.dirname(DB_FILE)]) {
   fs.mkdirSync(dir, { recursive: true });
 }
 
@@ -47,6 +50,8 @@ const config = {
   mediaRoots,
   uploadDir: UPLOAD_DIR,
   posterDir: POSTER_DIR,
+  previewDir: PREVIEW_DIR,
+  backupDir: BACKUP_DIR,
   dbFile: DB_FILE,
   videoExt: parseList(process.env.VIDEO_EXT || '.mp4,.mov,.mkv,.avi,.flv,.wmv,.m4v,.webm'),
   imageExt: parseList(process.env.IMAGE_EXT || '.jpg,.jpeg,.png,.webp,.gif,.bmp'),

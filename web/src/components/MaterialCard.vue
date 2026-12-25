@@ -100,6 +100,7 @@ import { Headset, Document, Star, StarFilled, Check } from '@element-plus/icons-
 import { isTouchDevice } from '../composables/useMobile';
 import { statusTone, STATUS_LIST } from '../utils/status';
 import { fmtDuration } from '../utils/format';
+import { withToken } from '../utils/media';
 
 const props = defineProps({
   item: { type: Object, required: true },
@@ -107,13 +108,6 @@ const props = defineProps({
   selected: { type: Boolean, default: false },
 });
 const emit = defineEmits(['open', 'toggle', 'favorite', 'status', 'longpress']);
-
-// 原生 video/img 不会携带 Authorization 头，把 token 放到 query 上
-function withToken(url) {
-  if (!url) return '';
-  const t = localStorage.getItem('token') || '';
-  return `${url}${url.includes('?') ? '&' : '?'}token=${encodeURIComponent(t)}`;
-}
 
 const hovering = ref(false);
 const muted = ref(true);
@@ -124,7 +118,7 @@ const placeholder =
 // 模糊背景底图：视频优先封面，图片用原图
 const bgSrc = computed(() => {
   const it = props.item;
-  if (it.type === 'image') return withToken(it.streamUrl);
+  if (it.type === 'image') return withToken(it.posterUrl || it.streamUrl);
   if (it.type === 'video') return it.posterUrl ? withToken(it.posterUrl) : '';
   return '';
 });
