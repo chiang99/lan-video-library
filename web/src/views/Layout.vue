@@ -2,7 +2,7 @@
   <div class="layout">
     <header class="topbar">
       <div class="left">
-        <router-link to="/materials" class="brand">
+        <router-link to="/home" class="brand" title="返回片库首页">
           <span class="logo-mark" aria-hidden="true">
             <svg viewBox="0 0 32 32" width="26" height="26">
               <defs>

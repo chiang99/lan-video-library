@@ -6,7 +6,8 @@ const routes = [
     path: '/',
     component: () => import('../views/Layout.vue'),
     children: [
-      { path: '', redirect: '/materials' },
+      { path: '', redirect: '/home' },
+      { path: 'home', name: 'home', component: () => import('../views/Home.vue'), meta: { title: '首页' } },
       { path: 'materials', name: 'materials', component: () => import('../views/Library.vue'), meta: { library: 'raw', title: '素材库' } },
       { path: 'finals', name: 'finals', component: () => import('../views/Library.vue'), meta: { library: 'final', title: '成片库' } },
       { path: 'accounts', name: 'accounts', meta: { admin: true, title: '账号管理' }, component: () => import('../views/Accounts.vue') },
@@ -21,7 +22,7 @@ router.beforeEach((to) => {
   const user = JSON.parse(localStorage.getItem('user') || 'null');
   if (!token && to.name !== 'login') return '/login';
   if (to.meta.admin && user?.role !== 'admin') return '/materials';
-  if (token && to.name === 'login') return '/materials';
+  if (token && to.name === 'login') return '/home';
 });
 
 router.afterEach((to) => {

@@ -59,7 +59,7 @@ async function onLogin() {
     const res = await client.post('/auth/login', form);
     localStorage.setItem('token', res.token);
     localStorage.setItem('user', JSON.stringify(res.user));
-    router.push('/materials');
+    router.push('/home');
   } catch (e) {
     // 拦截器已提示
   } finally {

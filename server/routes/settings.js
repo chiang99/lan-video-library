@@ -1,5 +1,6 @@
 const express = require('express');
 const fs = require('fs');
+const os = require('os');
 const config = require('../config');
 const { authenticate, requireAdmin } = require('../lib/auth');
 const settingsStore = require('../lib/settings');
@@ -7,6 +8,30 @@ const filterOptions = require('../lib/filterOptions');
 const { toolStatus } = require('../lib/media');
 
 const router = express.Router();
+
+// 首页：本机与局域网访问地址（登录即可读）
+router.get('/access-info', authenticate, (req, res) => {
+  const addresses = [];
+  const seen = new Set();
+  for (const nets of Object.values(os.networkInterfaces())) {
+    for (const net of nets || []) {
+      if (net.family !== 'IPv4' || net.internal || !net.address) continue;
+      // 排除自动分配但无有效网络连接的地址
+      if (net.address.startsWith('169.254.')) continue;
+      if (!seen.has(net.address)) {
+        seen.add(net.address);
+        addresses.push(net.address);
+      }
+    }
+  }
+  res.json({
+    localUrl: `http://127.0.0.1:${config.port}`,
+    lanUrls: addresses.map((address) => `http://${address}:${config.port}`),
+    port: config.port,
+    hostname: os.hostname(),
+    apiPrefix: config.apiPrefix,
+  });
+});
 
 // 查看当前目录设置（登录即可读，便于页面展示）
 router.get('/', authenticate, (req, res) => {
