@@ -34,10 +34,10 @@
           <el-radio-button value="doc">文档</el-radio-button>
         </el-radio-group>
         <el-select v-model="filters.category" placeholder="类目" clearable filterable allow-create default-first-option class="w-140" @change="reload">
-          <el-option v-for="c in meta.categories" :key="c" :label="c" :value="c" />
+          <el-option v-for="c in categoryOptions" :key="c" :label="c" :value="c" />
         </el-select>
         <el-select v-model="filters.brand" placeholder="品牌" clearable filterable allow-create default-first-option class="w-140" @change="reload">
-          <el-option v-for="b in meta.brands" :key="b" :label="b" :value="b" />
+          <el-option v-for="b in brandOptions" :key="b" :label="b" :value="b" />
         </el-select>
         <el-select v-model="statusSelectValue" placeholder="状态" class="w-190 status-filter" popper-class="status-dropdown" @change="onStatusSelectChange">
           <el-option label="全部" value="">
@@ -51,7 +51,7 @@
           </el-option>
         </el-select>
         <el-select v-model="filters.tag" placeholder="标签" multiple collapse-tags collapse-tags-tooltip clearable filterable allow-create default-first-option class="w-160" @change="reload">
-          <el-option v-for="t in meta.tags" :key="t" :label="t" :value="t" />
+          <el-option v-for="t in tagOptions" :key="t" :label="t" :value="t" />
         </el-select>
         <el-select v-model="filters.sort" placeholder="排序" class="w-160 sort-select" @change="reload">
           <el-option v-for="s in SORT_OPTIONS" :key="s.value" :label="s.label" :value="s.value" />
@@ -194,7 +194,7 @@
           <button type="button" class="bb-btn">类目<el-icon><ArrowDown /></el-icon></button>
           <template #dropdown>
             <el-dropdown-menu>
-              <el-dropdown-item v-for="c in meta.categories" :key="c" :command="c">{{ c }}</el-dropdown-item>
+              <el-dropdown-item v-for="c in categoryOptions" :key="c" :command="c">{{ c }}</el-dropdown-item>
               <el-dropdown-item command="__custom__" divided>自定义…</el-dropdown-item>
             </el-dropdown-menu>
           </template>
@@ -203,7 +203,7 @@
           <button type="button" class="bb-btn">品牌<el-icon><ArrowDown /></el-icon></button>
           <template #dropdown>
             <el-dropdown-menu>
-              <el-dropdown-item v-for="b in meta.brands" :key="b" :command="b">{{ b }}</el-dropdown-item>
+              <el-dropdown-item v-for="b in brandOptions" :key="b" :command="b">{{ b }}</el-dropdown-item>
               <el-dropdown-item command="__custom__" divided>自定义…</el-dropdown-item>
             </el-dropdown-menu>
           </template>
@@ -212,7 +212,7 @@
           <button type="button" class="bb-btn">加标签<el-icon><ArrowDown /></el-icon></button>
           <template #dropdown>
             <el-dropdown-menu>
-              <el-dropdown-item v-for="t in meta.tags" :key="t" :command="t">{{ t }}</el-dropdown-item>
+              <el-dropdown-item v-for="t in tagOptions" :key="t" :command="t">{{ t }}</el-dropdown-item>
               <el-dropdown-item command="__custom__" divided>自定义…</el-dropdown-item>
             </el-dropdown-menu>
           </template>
@@ -304,17 +304,21 @@
               </el-select>
             </el-form-item>
             <el-form-item label="类目">
-              <el-input v-model="detail.category" placeholder="类目" />
+              <el-select v-model="detail.category" filterable allow-create default-first-option clearable placeholder="选择或输入类目" class="w-full">
+                <el-option v-for="c in categoryOptions" :key="c" :label="c" :value="c" />
+              </el-select>
             </el-form-item>
             <el-form-item label="品牌">
-              <el-input v-model="detail.brand" placeholder="品牌" />
+              <el-select v-model="detail.brand" filterable allow-create default-first-option clearable placeholder="选择或输入品牌" class="w-full">
+                <el-option v-for="b in brandOptions" :key="b" :label="b" :value="b" />
+              </el-select>
             </el-form-item>
             <el-form-item label="作者">
               <el-input v-model="detail.author" placeholder="作者" />
             </el-form-item>
             <el-form-item label="标签">
               <el-select v-model="detail.tags" multiple filterable allow-create default-first-option class="w-full" placeholder="添加标签">
-                <el-option v-for="t in meta.tags" :key="t" :label="t" :value="t" />
+                <el-option v-for="t in tagOptions" :key="t" :label="t" :value="t" />
               </el-select>
             </el-form-item>
             <el-form-item label="备注">
@@ -404,13 +408,13 @@
             <div class="sheet-field">
               <label>类目</label>
               <el-select v-model="filters.category" placeholder="全部" clearable filterable allow-create default-first-option class="w-full" @change="reload">
-                <el-option v-for="c in meta.categories" :key="c" :label="c" :value="c" />
+                <el-option v-for="c in categoryOptions" :key="c" :label="c" :value="c" />
               </el-select>
             </div>
             <div class="sheet-field">
               <label>品牌</label>
               <el-select v-model="filters.brand" placeholder="全部" clearable filterable allow-create default-first-option class="w-full" @change="reload">
-                <el-option v-for="b in meta.brands" :key="b" :label="b" :value="b" />
+                <el-option v-for="b in brandOptions" :key="b" :label="b" :value="b" />
               </el-select>
             </div>
             <div class="sheet-field span2">
@@ -430,7 +434,7 @@
             <div class="sheet-field span2">
               <label>标签（可多选）</label>
               <el-select v-model="filters.tag" placeholder="全部" multiple collapse-tags collapse-tags-tooltip clearable filterable allow-create default-first-option class="w-full" @change="reload">
-                <el-option v-for="t in meta.tags" :key="t" :label="t" :value="t" />
+                <el-option v-for="t in tagOptions" :key="t" :label="t" :value="t" />
               </el-select>
             </div>
           </div>
@@ -489,6 +493,7 @@ import MaterialCard from '../components/MaterialCard.vue';
 import { useIsMobile } from '../composables/useMobile';
 import { STATUS_LIST, statusTone } from '../utils/status';
 import { loadStatusFilters, orderedVisibleOptions, statusFilterState } from '../utils/statusFilters';
+import { loadFilterLists, mergeListOptions } from '../utils/filterLists';
 import { fmtDuration, fmtRelative } from '../utils/format';
 
 const route = useRoute();
@@ -512,6 +517,10 @@ const filters = reactive({
   statusKey: '', tag: [], search: '', sort: 'newest', favorite: false,
 });
 const meta = ref({ categories: [], brands: [], statuses: STATUS_LIST, authors: [], tags: [] });
+// 下拉选项：筛选设置里维护的选项在前，素材中已有的值自动追加
+const categoryOptions = computed(() => mergeListOptions('category', meta.value.categories));
+const brandOptions = computed(() => mergeListOptions('brand', meta.value.brands));
+const tagOptions = computed(() => mergeListOptions('tag', meta.value.tags));
 const stats = ref({ total: 0, favorite: 0, groups: {} });
 const list = ref([]);
 const total = ref(0);
@@ -1300,6 +1309,7 @@ onMounted(() => {
   loadMeta();
   loadStats();
   loadStatusFilters();
+  loadFilterLists();
   loading.value = true;
   fetchPage(page.value || 1, false).finally(() => { loading.value = false; });
 });

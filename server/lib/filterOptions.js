@@ -19,6 +19,10 @@ const DEFAULT_OPTIONS = [
 
 const OPTIONS_KEY = 'status_filter_options';
 
+// 类目 / 品牌 / 标签 的下拉选项（全局，管理员维护）
+const LIST_KINDS = ['category', 'brand', 'tag'];
+const LIST_KEYS = { category: 'filter_list_category', brand: 'filter_list_brand', tag: 'filter_list_tag' };
+
 function bad(message, status = 400) {
   return Object.assign(new Error(message), { status });
 }
@@ -112,13 +116,61 @@ function getState(user) {
   };
 }
 
+// ---------- 类目 / 品牌 / 标签 下拉选项 ----------
+function listKey(kind) {
+  if (!LIST_KINDS.includes(kind)) throw bad('不支持的下拉类型');
+  return LIST_KEYS[kind];
+}
+
+function normalizeList(input) {
+  if (!Array.isArray(input)) throw bad('下拉选项格式不正确');
+  const out = [];
+  for (const raw of input.slice(0, 200)) {
+    const v = String(raw ?? '').trim().slice(0, 30);
+    if (!v || out.includes(v)) continue;
+    out.push(v);
+  }
+  return out;
+}
+
+function getList(kind) {
+  const key = listKey(kind);
+  try {
+    const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key);
+    if (!row || !row.value) return [];
+    return normalizeList(JSON.parse(row.value));
+  } catch {
+    return [];
+  }
+}
+
+function saveList(kind, input) {
+  const key = listKey(kind);
+  const list = normalizeList(input);
+  db.prepare(
+    'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
+  ).run(key, JSON.stringify(list));
+  return list;
+}
+
+function getListsState(user) {
+  return {
+    lists: { category: getList('category'), brand: getList('brand'), tag: getList('tag') },
+    isAdmin: user.role === 'admin',
+  };
+}
+
 module.exports = {
   SYSTEM_STATUSES,
   DEFAULT_OPTIONS,
+  LIST_KINDS,
   getOptions,
   saveOptions,
   getPrefs,
   savePrefs,
   getState,
   sanitizeOptions,
+  getList,
+  saveList,
+  getListsState,
 };

@@ -103,42 +103,89 @@
       </template>
     </el-dialog>
 
-    <!-- 筛选设置：管理员维护有哪些状态筛选项，所有账号各自保存显示与排序 -->
+    <!-- 筛选设置：管理员维护有哪些状态筛选项和下拉选项，所有账号各自保存状态显示与排序 -->
     <el-dialog v-model="filterDialog" title="筛选设置" :width="isMobile ? '94vw' : '560px'">
-      <div class="fs-tip">
-        <template v-if="statusFilterState.isAdmin">设置主页「状态」下拉框里有哪些筛选项。名称与对应状态全局生效；显示与排序按当前账号保存。</template>
-        <template v-else>勾选要在主页「状态」下拉框里显示的筛选项，并可调整顺序；仅对当前账号生效。</template>
+      <div class="fs-tabs">
+        <button
+          v-for="t in FILTER_TABS"
+          :key="t.key"
+          type="button"
+          class="fs-tab"
+          :class="{ on: filterForm.tab === t.key }"
+          @click="filterForm.tab = t.key"
+        >{{ t.label }}</button>
       </div>
-      <div class="fs-list">
-        <div v-for="(it, i) in filterForm.items" :key="it.key" class="fs-row" :class="{ off: !it.visible }">
-          <div class="fs-row-top">
-            <el-checkbox v-model="it.visible" title="在状态下拉框中显示" />
-            <el-input
-              v-if="statusFilterState.isAdmin"
-              v-model="it.label"
-              size="small"
-              maxlength="20"
-              placeholder="显示名称"
-              class="fs-label-input"
-            />
-            <span v-else class="fs-label">{{ it.label }}</span>
-            <div class="fs-ops">
-              <button type="button" :disabled="i === 0" title="上移" @click="moveFilterItem(i, -1)"><el-icon><ArrowUp /></el-icon></button>
-              <button type="button" :disabled="i === filterForm.items.length - 1" title="下移" @click="moveFilterItem(i, 1)"><el-icon><ArrowDown /></el-icon></button>
-              <button v-if="statusFilterState.isAdmin && filterForm.items.length > 1" type="button" class="danger" title="删除" @click="removeFilterItem(i)"><el-icon><Delete /></el-icon></button>
+
+      <!-- 状态 -->
+      <template v-if="filterForm.tab === 'status'">
+        <div class="fs-tip">
+          <template v-if="statusFilterState.isAdmin">设置主页「状态」下拉框里有哪些筛选项。名称与对应状态全局生效；显示与排序按当前账号保存。</template>
+          <template v-else>勾选要在主页「状态」下拉框里显示的筛选项，并可调整顺序；仅对当前账号生效。</template>
+        </div>
+        <div class="fs-list">
+          <div v-for="(it, i) in filterForm.statusItems" :key="it.key" class="fs-row" :class="{ off: !it.visible }">
+            <div class="fs-row-top">
+              <el-checkbox v-model="it.visible" title="在状态下拉框中显示" />
+              <el-input
+                v-if="statusFilterState.isAdmin"
+                v-model="it.label"
+                size="small"
+                maxlength="20"
+                placeholder="显示名称"
+                class="fs-label-input"
+              />
+              <span v-else class="fs-label">{{ it.label }}</span>
+              <div class="fs-ops">
+                <button type="button" :disabled="i === 0" title="上移" @click="moveFilterItem(i, -1)"><el-icon><ArrowUp /></el-icon></button>
+                <button type="button" :disabled="i === filterForm.statusItems.length - 1" title="下移" @click="moveFilterItem(i, 1)"><el-icon><ArrowDown /></el-icon></button>
+                <button v-if="statusFilterState.isAdmin && filterForm.statusItems.length > 1" type="button" class="danger" title="删除" @click="removeFilterItem(i)"><el-icon><Delete /></el-icon></button>
+              </div>
+            </div>
+            <div v-if="statusFilterState.isAdmin" class="fs-statuses">
+              <el-select v-model="it.statuses" multiple collapse-tags collapse-tags-tooltip placeholder="对应哪些状态（可多选）" size="small" style="width: 100%">
+                <el-option v-for="s in statusFilterState.systemStatuses" :key="s" :label="s" :value="s" />
+              </el-select>
+            </div>
+            <div v-else class="fs-statuses-text">{{ it.statuses.join(' / ') }}</div>
+          </div>
+        </div>
+        <el-button v-if="statusFilterState.isAdmin" class="fs-add" size="small" @click="addFilterItem">
+          <el-icon><Plus /></el-icon> 添加筛选项
+        </el-button>
+      </template>
+
+      <!-- 类目 / 品牌 / 标签 -->
+      <template v-else>
+        <div class="fs-tip">
+          <template v-if="statusFilterState.isAdmin">设置主页「{{ currentTabLabel }}」下拉框里有哪些选项，保存后对所有账号生效；素材中已有的值会自动出现在下拉里。</template>
+          <template v-else>「{{ currentTabLabel }}」下拉框的选项由管理员在筛选设置中维护。</template>
+        </div>
+        <div class="fs-list">
+          <div v-for="(it, i) in currentListItems" :key="it.uid" class="fs-row fs-row-simple">
+            <div class="fs-row-top">
+              <el-input
+                v-if="statusFilterState.isAdmin"
+                v-model="it.label"
+                size="small"
+                maxlength="30"
+                :placeholder="`${currentTabLabel}选项名称`"
+                class="fs-label-input"
+              />
+              <span v-else class="fs-label">{{ it.label }}</span>
+              <div v-if="statusFilterState.isAdmin" class="fs-ops">
+                <button type="button" :disabled="i === 0" title="上移" @click="moveListItem(i, -1)"><el-icon><ArrowUp /></el-icon></button>
+                <button type="button" :disabled="i === currentListItems.length - 1" title="下移" @click="moveListItem(i, 1)"><el-icon><ArrowDown /></el-icon></button>
+                <button type="button" class="danger" title="删除" @click="removeListItem(i)"><el-icon><Delete /></el-icon></button>
+              </div>
             </div>
           </div>
-          <div v-if="statusFilterState.isAdmin" class="fs-statuses">
-            <el-select v-model="it.statuses" multiple collapse-tags collapse-tags-tooltip placeholder="对应哪些状态（可多选）" size="small" style="width: 100%">
-              <el-option v-for="s in statusFilterState.systemStatuses" :key="s" :label="s" :value="s" />
-            </el-select>
-          </div>
-          <div v-else class="fs-statuses-text">{{ it.statuses.join(' / ') }}</div>
+          <div v-if="!currentListItems.length" class="fs-empty">暂无{{ currentTabLabel }}选项</div>
         </div>
-      </div>
-      <el-button v-if="statusFilterState.isAdmin" class="fs-add" size="small" @click="addFilterItem">
-        <el-icon><Plus /></el-icon> 添加筛选项
-      </el-button>
+        <el-button v-if="statusFilterState.isAdmin" class="fs-add" size="small" @click="addListItem">
+          <el-icon><Plus /></el-icon> 新建{{ currentTabLabel }}选项
+        </el-button>
+      </template>
+
       <template #footer>
         <el-button @click="filterDialog = false">取消</el-button>
         <el-button type="primary" :loading="filterSaving" @click="saveFilterSettings">保存</el-button>
@@ -159,6 +206,13 @@ import {
   saveStatusFilterPrefs,
   statusFilterState,
 } from '../utils/statusFilters';
+import {
+  LIST_KINDS,
+  LIST_LABELS,
+  filterListState,
+  loadFilterLists,
+  saveFilterList,
+} from '../utils/filterLists';
 
 const route = useRoute();
 const router = useRouter();
@@ -210,41 +264,71 @@ function onCommand(cmd) {
 }
 
 // ---------- 筛选设置 ----------
+const FILTER_TABS = [
+  { key: 'status', label: '状态' },
+  ...LIST_KINDS.map((k) => ({ key: k, label: LIST_LABELS[k] })),
+];
 const filterDialog = ref(false);
 const filterSaving = ref(false);
-const filterForm = reactive({ items: [] });
+let listUid = 0;
+const filterForm = reactive({
+  tab: 'status',
+  statusItems: [],
+  lists: { category: [], brand: [], tag: [] },
+});
+const currentTabLabel = computed(() => LIST_LABELS[filterForm.tab] || '');
+const currentListItems = computed(() => filterForm.lists[filterForm.tab] || []);
 
 async function openFilterSettings() {
-  await loadStatusFilters(true);
+  await Promise.all([loadStatusFilters(true), loadFilterLists(true)]);
   const opts = statusFilterState.options || [];
   const prefs = statusFilterState.prefs || {};
   const orderKeys = (prefs.order || []).filter((k) => opts.some((o) => o.key === k));
   const rest = opts.filter((o) => !orderKeys.includes(o.key)).map((o) => o.key);
   const hidden = new Set(prefs.hidden || []);
-  filterForm.items = [...orderKeys, ...rest].map((k) => {
+  filterForm.statusItems = [...orderKeys, ...rest].map((k) => {
     const o = opts.find((x) => x.key === k);
     return { key: o.key, label: o.label, statuses: [...o.statuses], visible: !hidden.has(o.key) };
   });
+  for (const k of LIST_KINDS) {
+    filterForm.lists[k] = (filterListState.lists[k] || []).map((label) => ({ uid: ++listUid, label }));
+  }
+  filterForm.tab = 'status';
   filterDialog.value = true;
 }
 
 function addFilterItem() {
-  filterForm.items.push({ key: `opt_${Date.now().toString(36)}`, label: '', statuses: [], visible: true });
+  filterForm.statusItems.push({ key: `opt_${Date.now().toString(36)}`, label: '', statuses: [], visible: true });
 }
 function removeFilterItem(i) {
-  filterForm.items.splice(i, 1);
+  filterForm.statusItems.splice(i, 1);
 }
 function moveFilterItem(i, dir) {
   const j = i + dir;
-  if (j < 0 || j >= filterForm.items.length) return;
-  const arr = filterForm.items;
+  if (j < 0 || j >= filterForm.statusItems.length) return;
+  const arr = filterForm.statusItems;
+  [arr[i], arr[j]] = [arr[j], arr[i]];
+}
+
+function addListItem() {
+  const arr = filterForm.lists[filterForm.tab];
+  if (!arr) return;
+  arr.push({ uid: ++listUid, label: '' });
+}
+function removeListItem(i) {
+  currentListItems.value.splice(i, 1);
+}
+function moveListItem(i, dir) {
+  const arr = currentListItems.value;
+  const j = i + dir;
+  if (j < 0 || j >= arr.length) return;
   [arr[i], arr[j]] = [arr[j], arr[i]];
 }
 
 async function saveFilterSettings() {
   const isAdmin = statusFilterState.isAdmin;
-  if (isAdmin) {
-    const invalid = filterForm.items.find((it) => !it.label.trim() || !it.statuses.length);
+  if (isAdmin && filterForm.tab === 'status') {
+    const invalid = filterForm.statusItems.find((it) => !it.label.trim() || !it.statuses.length);
     if (invalid) {
       ElMessage.warning('每个筛选项都需要填写名称并选择至少一个对应状态');
       return;
@@ -254,12 +338,18 @@ async function saveFilterSettings() {
   try {
     if (isAdmin) {
       await saveStatusFilterOptions(
-        filterForm.items.map((it) => ({ key: it.key, label: it.label.trim(), statuses: [...it.statuses] }))
+        filterForm.statusItems.map((it) => ({ key: it.key, label: it.label.trim(), statuses: [...it.statuses] }))
       );
+      for (const k of LIST_KINDS) {
+        const options = filterForm.lists[k]
+          .map((it) => it.label.trim())
+          .filter((v, i, arr) => v && arr.indexOf(v) === i);
+        await saveFilterList(k, options);
+      }
     }
     await saveStatusFilterPrefs({
-      order: filterForm.items.map((it) => it.key),
-      hidden: filterForm.items.filter((it) => !it.visible).map((it) => it.key),
+      order: filterForm.statusItems.map((it) => it.key),
+      hidden: filterForm.statusItems.filter((it) => !it.visible).map((it) => it.key),
     });
     ElMessage.success('筛选设置已保存');
     filterDialog.value = false;
@@ -352,6 +442,21 @@ async function changePassword() {
 .content { flex: 1; overflow: auto; }
 
 /* 筛选设置弹窗 */
+.fs-tabs {
+  display: flex; gap: 4px; padding: 4px; margin-bottom: 12px;
+  background: var(--app-nav-bg); border-radius: 12px;
+}
+.fs-tab {
+  flex: 1; height: 32px; border: 0; border-radius: 9px; background: transparent;
+  color: var(--app-text-2); font-size: 13.5px; font-weight: 500; cursor: pointer;
+  transition: background 0.18s, color 0.18s, box-shadow 0.18s;
+}
+.fs-tab:hover { color: var(--app-text); }
+.fs-tab.on {
+  background: var(--app-pill); color: #0071e3; font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1), 0 2px 8px rgba(0, 0, 0, 0.06);
+}
+.fs-empty { padding: 22px 0; text-align: center; font-size: 13px; color: var(--app-text-3); }
 .fs-tip { font-size: 12.5px; line-height: 1.6; color: var(--app-text-3); margin-bottom: 12px; }
 .fs-list { display: flex; flex-direction: column; gap: 8px; max-height: 52vh; overflow: auto; padding-right: 2px; }
 .fs-row { border: 1px solid var(--app-sep); border-radius: 12px; padding: 10px 12px; background: var(--app-card); transition: opacity 0.15s; }

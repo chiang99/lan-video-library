@@ -55,4 +55,20 @@ router.put('/status-filters/prefs', authenticate, (req, res) => {
   res.json({ message: '筛选偏好已保存', prefs, options: filterOptions.getOptions() });
 });
 
+// ---------- 类目 / 品牌 / 标签 下拉选项 ----------
+// 读取全局下拉选项（登录即可读）
+router.get('/filter-lists', authenticate, (req, res) => {
+  res.json(filterOptions.getListsState(req.user));
+});
+
+// 新建/改名/排序/删除某类下拉选项（全局，仅管理员）
+router.put('/filter-lists/:kind', authenticate, requireAdmin, (req, res) => {
+  try {
+    const options = filterOptions.saveList(req.params.kind, req.body?.options);
+    res.json({ message: '下拉选项已保存', options });
+  } catch (e) {
+    res.status(e.status || 400).json({ message: e.message || '保存失败' });
+  }
+});
+
 module.exports = router;
